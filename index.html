@@ -5725,7 +5725,8 @@ function computeBudgetFresh(p){
     military:     (rawMilitaryUpkeep(p)*(warCount>0?ENTERPRISE.warUpkeep:1) + deployedRaw*ENTERPRISE.deployedUpkeep) * (p.fiscal?.milMult ?? 1) / B * (isP && imfActive(p) ? IMF_COND.milSpend : 1),
     infra:        infraRaw / B,
     ministryInv:  invRaw / B,
-    publicInfra:  infraUpkeepDaily(p),                     // police, fire, parks, water, airports, spaceports, data centres
+    publicInfra:  infraUpkeepDaily(p),
+    refugees:     isP ? refugeeCareDaily(p) : 0,             // refugees in your care                     // police, fire, parks, water, airports, spaceports, data centres
     embassies:    embCost,
     debt:         (p.debt||0) * ((p.fiscal?.rate ?? R.debtAnnual*100)/100) / 365,
     salaries:     Object.values(p.ministries||{}).reduce((s,m)=>s+(R.salaryByTier[m?.tier]||0),0) / B * (isP && imfActive(p) ? IMF_COND.salary : 1),
@@ -9567,7 +9568,7 @@ function pauseForModal(){
 }
 function resumeFromModal(){
   // Only resume if no blocking modals are still open
-  const blockingModals = ['gift-terr-modal','pact-call','liberate-modal','lc-wrap','nuke-modal','diplo-req','disband-modal','imf-offer','aid-all-modal','aid-modal','proxy-modal','tips-modal','save-modal','un-lobby','peace-offer','conquest-modal','annex-mgmt-modal','deploy-modal','evov','ministry-modal','infra-modal','disaster-modal','health-modal','wb-loan-modal','loan-give-modal','crisis-popup','un-vote-modal','month-review','hdv-offer'];
+  const blockingModals = ['gift-terr-modal','pact-call','liberate-modal','lc-wrap','nuke-modal','diplo-req','disband-modal','imf-offer','aid-all-modal','aid-modal','proxy-modal','tips-modal','save-modal','un-lobby','peace-offer','conquest-modal','annex-mgmt-modal','deploy-modal','evov','ministry-modal','infra-modal','refugee-modal','terms-modal','disaster-modal','health-modal','wb-loan-modal','loan-give-modal','crisis-popup','un-vote-modal','month-review','hdv-offer'];
   const anyOpen = blockingModals.some(id=>{
     const el = document.getElementById(id);
     return el && (el.style.display !== 'none') && (el.offsetParent !== null || el.style.position === 'fixed');
@@ -10050,14 +10051,16 @@ function isTradeAlly(p, ct){ return p.allies?.has(ct.id) || p.diplomacy?.[ct.abb
 function tradeBloc(p, ct){
   let best=null;
   Object.entries(COALITIONS).forEach(([k,co])=>{ if(!co.trade || !inCoalition(p,k) || !inCoalition(ct,k)) return;
-    if(!best || co.trade.rev>best.rev) best={ key:k, name:co.name, ico:co.ico, rev:co.trade.rev, freight:co.trade.freight||0 }; });
+    const rv=co.trade.rev+(co.currency?BLOC_CURRENCY.rev:0), fr=(co.trade.freight||0)+(co.currency?BLOC_CURRENCY.freight:0);
+    if(!best || rv>best.rev) best={ key:k, name:co.name, ico:co.ico, rev:rv, freight:fr }; });
   return best;
 }
 // GDP growth from belonging to a trade bloc: grows with the number of fellow members
 function blocGrowth(c){
   let g=0;
   Object.entries(COALITIONS).forEach(([k,co])=>{ if(!co.trade || !inCoalition(c,k)) return;
-    const n=coalitionMembers(k).length-1; g+=Math.min(co.trade.growthCap||0.004, Math.max(0,n)*(co.trade.growthPerMember||0)); });
+    const n=coalitionMembers(k).length-1; g+=Math.min(co.trade.growthCap||0.004, Math.max(0,n)*(co.trade.growthPerMember||0));
+    if(co.currency) g+=Math.min(BLOC_CURRENCY.growthCap, Math.max(0,n)*BLOC_CURRENCY.growthPerMember); });
   return g;
 }
 function tradePartnerWeights(p, partners){
@@ -10358,7 +10361,7 @@ function* processDayTickGen(){
   tickFX(p);
   if(p.intel) tickEmbeds(p);
   tickMissions(p);
-  tickAmbassadors(p); tickHousing(p); tickReparations();
+  tickAmbassadors(p); tickHousing(p); tickReparations(); tickRefugees(p); tickBloc(p);
   tickMilParts(p);
   tickAtomic(p); tickFallout(p);
   tickNeglect(p);
@@ -10587,6 +10590,9 @@ function declareWar(a,b,log,defensive,defendingId){
   if(b.vassalOf && !(a===G.player && b.vassalOf!==a.abbr) && !unMandate(a,b)) return;
   if(a!==G.player && ceasefireBetween(a,b)) return;                 // the AI keeps a UN ceasefire
   if(a.annexedBy||a.vassalOf) return;
+  const _wasFriend = a===G.player && (b.allies?.has(a.id) || b.pacts?.has(a.id) || (b.rels[a.id]??50)>=60);
+  if(a===G.player){ remember(b, _wasFriend?'betrayal':'war', _wasFriend?-20:-10, _wasFriend?`you attacked us while we were friends (${G.year})`:`you invaded us (${G.year})`);
+    [...(b.allies||[])].map(id=>CTRY[id]).filter(x=>x && x!==a).slice(0,6).forEach(x=>remember(x,'war',-4,`you attacked our ally ${b.name} (${G.year})`)); }
   a.wars.add(b.id); b.wars.add(a.id);
   a.allies.delete(b.id); b.allies.delete(a.id);
   a.rels[b.id]=0; b.rels[a.id]=0;
@@ -12381,6 +12387,7 @@ function diploCard(p, c, inline=false){
         <div style="height:3px;background:var(--border);border-radius:2px;overflow:hidden;margin-top:3px;">
           <div style="height:100%;width:${rel}%;background:${relColor};border-radius:2px;transition:width .3s;"></div>
         </div>
+        ${memoryLine(c)}
       </div>
       ${badge}
     </div>`}
@@ -12549,7 +12556,7 @@ function denounceCountry(id){
   p._denounced=p._denounced||{}; p._denounceCall=p._denounceCall||{};
   const again = p._denounced[id]!=null && G.totalDays-p._denounced[id] < DENOUNCE_CALL_CD;   // denounce as often as you like
   p._denounced[id]=G.totalDays; markAggression(p);
-  relShift(c,p,-15*(1-foreignStats(p).soften)); c.relBase=c.relBase||{}; c.relBase[p.id]=Math.max(0,(c.relBase[p.id]??50)-6);   // keeps sinking each time: it stays bad
+  relShift(c,p,-15*(1-foreignStats(p).soften)); remember(c,'denounce',-6,`you denounced us (${G.year})`); c.relBase=c.relBase||{}; c.relBase[p.id]=Math.max(0,(c.relBase[p.id]??50)-6);   // keeps sinking each time: it stays bad
   c._provokedBy={ id:p.id, until:G.totalDays+180 };
   addWorldEv('w','📢 Denounce',`${p.name} ${again?'again ':''}publicly denounces ${c.name}.`,'📢','');
   if(!c.annexedBy && (p.callsHeldUntil||0) <= G.totalDays && !(G.totalDays-(p._denounceCall[id]??-1e9) < DENOUNCE_CALL_CD)){ p._denounceCall[id]=G.totalDays; queueLeaderCall(c, 'protest', 1400); }   // their leader calls you, angry or hurt (once a month at most)
@@ -12945,6 +12952,7 @@ function leaderNameFor(c, fem, r, keepLast){
 // why: 'start' (2010 incumbent), 'succession', 'coup', 'independence'
 function makeLeader(c, why){
   if(!c) return null;
+  if(why!=='start' && c.mem?.length) halveMemory(c);          // a new government remembers half
   const prev=c.leader, gen=(prev?.gen||0)+1, r=lvRng(lvHash(c.abbr+':'+gen+':'+Math.random()));
   const law=c.governmentLaw||'autocracy', mon=!!LEADER_MONARCH[c.abbr];
   const femP = mon || law==='theocracy' ? 0 : law==='militarism' ? 0.04 : ['W.Europe','Oceania'].includes(c.region) ? 0.32 : ['N.America','S.America','E.Europe'].includes(c.region) ? 0.24 : 0.16;
@@ -13377,9 +13385,9 @@ function leaderCallCounter(){
 function callFirstLine(c, st){
   const p=G.player;
   if(st.kind==='protest' || st.kind==='threat'){ const [line,emo]=traitLine(c, st.kind); return [callLine2(c,line), emo]; }
-  if(st.kind==='open'){ const rel=c.rels[p.id]??50, [g,emo]=CALL_LINES2.greet[p.wars.has(c.id)?'war':rel<35?'cold':rel>=70?'warm':'default']; return [callLine2(c,g), emo]; }
+  if(st.kind==='open'){ const rel=c.rels[p.id]??50, [g,emo]=CALL_LINES2.greet[p.wars.has(c.id)?'war':rel<35?'cold':rel>=70?'warm':'default']; return [callLine2(c,g)+memoryCallLine(c), emo]; }
   const variant = st.kind==='peace' && !(st.amt>0) ? 'broke' : st.kind==='terms' && !(st.amt>0) ? 'white' : null;
-  return [callLine(c,'greet') + ' ' + callLine(c,'ask',st.kind,{ amt:st.amt, variant }), undefined];
+  return [callLine(c,'greet') + memoryCallLine(c) + ' ' + callLine(c,'ask',st.kind,{ amt:st.amt, variant }), undefined];
 }
 function leaderCallReject(hold){
   const st=_call; if(!st || st.phase!=='ring') return;
@@ -13445,7 +13453,7 @@ function showAskMenu(c, head, list){
 function aidAskAmount(p, c){ return Math.round(Math.min(Math.max(0,c.treasury)*0.1, c.gdp*0.003*((c.rels[p.id]??50)/80))*100)/100; }
 // What they say to your ask, decided on the spot from relations, money and what's already in place
 function askVerdict(p, c, kind){
-  const d=getDiplo(p,c.abbr), rel=(c.rels[p.id]??50)+diploPull(p), emb=d.embassyStatus;
+  const d=getDiplo(p,c.abbr), rel=(c.rels[p.id]??50)+diploPull(p)+trustOf(c)/2, emb=d.embassyStatus;
   switch(kind){
     case 'embassy': return rel>=35 ? { ok:true } : { ok:false, why:'cold' };
     case 'trade':   if(tradeBlocked?.(p,c)) return { ok:false, why:'cold' };
@@ -13872,7 +13880,7 @@ function cancelPact(abbr, ok){
   d.defensivePact=false;
   const m=c.diplomacy?.[p.abbr]; if(m) m.defensivePact=false;
   p.pacts?.delete(c.id); c.pacts?.delete(p.id);
-  relShift(c,p,-8);
+  relShift(c,p,-8); remember(c,'pact',-8,`you walked away from our defence pact (${G.year})`);
   addEv('w','🛡️ Pact Cancelled',`You ended the defensive pact with ${c.flag}${c.name}. Relations −8; you remain allies.`);
   addWorldEv('i','🛡️ Pact Ended',`${p.flag}${p.name} and ${c.flag}${c.name} end their mutual defense pact.`,p.flag,'🛡️');
   renderDiplo(); lpRender(); if(typeof rpRender==='function') rpRender();
@@ -15089,7 +15097,7 @@ function embassyActionNow(iso3, action){
 
   if(action === 'ally'){
     if(d.relationship === 'ally'){ addEv('w','⚠️','Already allied.'); return; }
-    if((tc.rels[p.id]??50)+diploPull(p) < ALLIANCE_MIN_REL){ addEv('w','🤝 Alliance Declined',`${tc.name} has not accepted the alliance request (relations ${Math.round(tc.rels[p.id]??50)} — alliances need ${ALLIANCE_MIN_REL}+).`); return; }
+    if((tc.rels[p.id]??50)+diploPull(p)+trustOf(tc)/2 < ALLIANCE_MIN_REL){ addEv('w','🤝 Alliance Declined',`${tc.name} has not accepted the alliance request (relations ${Math.round(tc.rels[p.id]??50)} — alliances need ${ALLIANCE_MIN_REL}+).`); return; }
     d.relationship = 'ally';
     dMirror.relationship = 'ally';
     p.allies.add(tc.id); tc.allies.add(p.id);
@@ -15101,7 +15109,7 @@ function embassyActionNow(iso3, action){
   } else if(action === 'pact'){
     if(d.defensivePact){ addEv('w','⚠️','Defensive pact already active.'); return; }
     if(!(d.relationship==='ally' || p.allies.has(tc.id))){ addEv('w','🛡️ Pact Declined',`${tc.name} only signs defensive pacts with allies. Form an alliance first.`); return; }
-    if((tc.rels[p.id]??50)+diploPull(p) < PACT_MIN_REL){ addEv('w','🛡️ Pact Declined',`${tc.name} won't sign a defensive pact (relations ${Math.round(tc.rels[p.id]??50)} — a pact needs ${PACT_MIN_REL}+).`); return; }
+    if((tc.rels[p.id]??50)+diploPull(p)+trustOf(tc)/2 < PACT_MIN_REL){ addEv('w','🛡️ Pact Declined',`${tc.name} won't sign a defensive pact (relations ${Math.round(tc.rels[p.id]??50)} — a pact needs ${PACT_MIN_REL}+).`); return; }
     d.defensivePact = true;
     dMirror.defensivePact = true;
     p.rels[tc.id] = Math.min(100, (p.rels[tc.id]||50) + 10);
@@ -15112,7 +15120,7 @@ function embassyActionNow(iso3, action){
   } else if(action === 'trade'){
     if(tc.wars?.has(p.id)){ addEv('w','⚠️ Trade','You cannot trade with a country you are at war with.'); return; }
     if(tradeBlocked(p,tc)){ addEv('w','🚫 Sanctions','UN sanctions block trade with this country.'); return; }
-    if((tc.rels[p.id]??50)+diploPull(p) < TRADE_MIN_REL){ addEv('w','📦 Trade Declined',`${tc.name} won't open a trade route (relations ${Math.round(tc.rels[p.id]??50)} — trade needs ${TRADE_MIN_REL}+).`); return; }
+    if((tc.rels[p.id]??50)+diploPull(p)+trustOf(tc)/2 < TRADE_MIN_REL){ addEv('w','📦 Trade Declined',`${tc.name} won't open a trade route (relations ${Math.round(tc.rels[p.id]??50)} — trade needs ${TRADE_MIN_REL}+).`); return; }
     p.rels[tc.id] = Math.min(100, (p.rels[tc.id]||50) + 5);
     tc.rels[p.id] = Math.min(100, (tc.rels[p.id]||50) + 5);
     if(!p.trades.has(tc.id)){ p.trades.add(tc.id); tc.trades.add(p.id); G.trades.push({from:p.id,to:tc.id}); }
@@ -15388,6 +15396,7 @@ function renderBudgetSection(p){
     [`🏗️ Infrastructure Maintenance (${n.infraCount} units)`,       E.infra,       'var(--teal)', 1],
     [`🏛️ Ministry Investment Upkeep (${n.invCount} units)`,         E.ministryInv, 'var(--teal)', 1],
     [`🏗️ Buildings & Infrastructure Upkeep (${(n.pubInfra||0).toLocaleString()})`, E.publicInfra||0, 'var(--teal)', 1],
+    [`🚶 Refugee Support (${fmtPeopleM((p.refugeeCare||[]).reduce((s,r)=>s+r.n,0))})`, E.refugees||0, 'var(--gold)', 1],
     [`🏛️ Embassy Maintenance (${n.embCount})`,                      E.embassies,   'var(--gold)', 1],
     [`💳 Debt Interest (${(p.fiscal?.rate??5).toFixed(1)}%/yr on $${Math.round(p.debt||0)}B)`, E.debt, 'var(--red2)', 1],
     [`📜 Crisis Liability Repayment (${(p.eventDebts||[]).length})`, E.eventDebt, 'var(--gold)', 1],
@@ -16135,7 +16144,7 @@ function runIntelOp(opId, targetId){
   // Covert ops risk exposure (lower with a strong Interior Ministry); failures are riskier
   const detect = op.chance ? Math.max(0.05,(success?0.2:0.45) - interiorStats(p).covert) : 0;
   if(Math.random()<detect){
-    relShift(t,p,-15);
+    relShift(t,p,-15); remember(t,'spies',-8,`we caught your spies (${G.year})`);
     addWorldEv('w','🕵️ Spies Expelled',`${t.name} expelled agents working for ${p.name}.`,'🕵️','');
     addEv('w','🕵️ Operation Exposed',`${t.name} discovered your agents. Relations −15.`);
   }
@@ -16358,7 +16367,7 @@ function answerPactCall(allyId, enemyId, yes){
   if(!ally || !enemy){ return; }
   if(!yes){
     const d=getDiplo(p,ally.abbr), dm=getDiplo(ally,p.abbr); d.defensivePact=false; dm.defensivePact=false;
-    relShift(ally,p,-20);
+    relShift(ally,p,-20); remember(ally,'abandoned',-18,`you refused to defend us against ${enemy.name} (${G.year})`);
     addEv('w','🛡️ Pact Broken',`You refused to defend ${ally.name}. The defensive pact is over and relations fell by 20.`);
   } else {
     if(!ally.wars.has(enemy.id)){ addEv('i','🕊️','That war has already ended.'); }
@@ -16367,7 +16376,7 @@ function answerPactCall(allyId, enemyId, yes){
       Object.entries(sent).forEach(([k,v])=>{ p.mil_units[k]=Math.max(0,(p.mil_units[k]||0)-v); });
       calcMilStrength(p); if(cost) p.treasury-=cost;
       (p.expeditions=p.expeditions||[]).push({ allyId, enemyId, units:sent, mode, status:'transit', daysLeft:md.days, totalDays:md.days, depart:G.totalDays, path:md.path||null });
-      relShift(ally,p,8);
+      relShift(ally,p,8); remember(ally,'defended',12,`you sent troops when ${enemy.name} attacked us (${G.year})`);
       const total=Object.values(sent).reduce((s,v)=>s+v,0);
       addEv('d','🛡️ Pact Honoured',`${fmtNum(total)} units are on their way to ${ally.name} (${md.label.replace(/^\S+\s/,'').toLowerCase()}, ~${md.days} days)${cost?`; airlift cost ${fmtShort(cost)}`:''}.`);
       addWorldEv('w','🛡️ Pact Honoured',`${p.flag}${p.name} sends forces to defend ${ally.flag}${ally.name} against ${enemy.flag}${enemy.name}.`,p.flag,'🛡️');
@@ -16956,7 +16965,7 @@ const AID_COST = 1;           // $B per aid package
 const PEACE_COST = 2;         // $B paid when a peace treaty is accepted
 const PEACE_RETRY_DAYS = 30;
 function peaceChance(from, to){      // chance that `to` accepts peace from `from` — driven by how they feel about you
-  const rel = to.rels[from.id] ?? 0;
+  const rel = (to.rels[from.id] ?? 0) + (from===G.player ? trustOf(to)/2 : 0);
   return Math.max(0.05, Math.min(0.95, rel / 80 * leaderMod(to,'peace')));   // 40 relations → 50%, 76+ → 95% (× the leader's temperament)
 }
 
@@ -17074,6 +17083,7 @@ function giveAidTo(donor, rec, amount, mult){
   rec.rels[donor.id]=Math.min(100,(rec.rels[donor.id]??50)+gain);
   if(rec.relBase) rec.relBase[donor.id]=Math.min(100,(rec.relBase[donor.id]??50)+gain*0.3);   // part of the goodwill is lasting
   donor.rels[rec.id]=Math.min(100,(donor.rels[rec.id]??50)+gain/2);
+  if(donor===G.player && rec!==G.player) remember(rec,'aid',Math.min(10,gain/2),`you sent us aid (${G.year})`);
   return gain;
 }
 // $1B to a Pakistan-sized economy ≈ +8; the same sum means more to a small country, less to a giant
@@ -17492,11 +17502,11 @@ function cedeLand(from, to, pct){
 function applyPeaceTermsTo(win, lose, sel){
   const got=[];
   sel.forEach(id=>{ const t=PEACE_TERMS.find(x=>x.id===id); if(!t) return;
-    if(t.grp==='land'){ cedeLand(lose, win, t.pct); got.push(`${Math.round(t.pct*100)}% of ${lose.name}'s land (${fmtPeopleM(lose.pop*t.pct/(1-t.pct))} people)`); }
+    if(t.grp==='land'){ cedeLand(lose, win, t.pct); if(win===G.player) remember(lose,'land',-15,`you took ${Math.round(t.pct*100)}% of our land (${G.year})`); got.push(`${Math.round(t.pct*100)}% of ${lose.name}'s land (${fmtPeopleM(lose.pop*t.pct/(1-t.pct))} people)`); }
     if(t.grp==='rep'){ const total=lose.gdp*t.pct; (G.reparations=G.reparations||[]).push({ from:lose.id, to:win.id, left:12, each:total/12, next:G.totalDays+30 }); got.push(`${fmtBil(total)} in reparations over 12 months`); }
     if(id==='disarm'){ COMBAT_UNITS.forEach(k=>{ lose.mil_units[k]=Math.floor((lose.mil_units[k]||0)*0.5); }); lose.disarmedUntil=G.totalDays+5*365; calcMilStrength(lose); got.push('disarmament for 5 years'); }
     if(id==='regime'){ lose.rels[win.id]=85; if(lose.relBase) lose.relBase[win.id]=Math.max(lose.relBase[win.id]??50,80); win.rels[lose.id]=Math.max(win.rels[lose.id]??50,70);
-      lose.governmentLaw=win.governmentLaw; try{ makeLeader(lose,'coup'); }catch(e){} got.push(`a new, friendly government (${leaderFull?.(lose)||'new leader'})`); }
+      lose.governmentLaw=win.governmentLaw; try{ makeLeader(lose,'coup'); }catch(e){} if(win===G.player) remember(lose,'regime',12,`you helped bring this government to power (${G.year})`); got.push(`a new, friendly government (${leaderFull?.(lose)||'new leader'})`); }
   });
   const puppet=sel.includes('puppet');
   if(puppet){ vassalizeCountry(lose.id); got.push('vassal status'); }
@@ -17581,7 +17591,7 @@ function proposeArmsTreaty(tid){
   const p=G.player, c=CTRY[tid]; if(!p||!c) return;
   if(!hasNukes(p)&&!atomicReady(p)){ addEv('w','📜 Arms Control','You have no nuclear arsenal to limit.'); return; }
   if(p.wars.has(c.id)){ addEv('w','📜 Arms Control',`You are at war with ${c.name}.`); return; }
-  const rel=c.rels[p.id]??50, ch=Math.max(0.05, Math.min(0.9, (rel-25)/55 + (p.nukeDoctrine==='nfu'?0.15:0) - (p.nukeDoctrine==='low'?0.1:0)));
+  const rel=(c.rels[p.id]??50)+trustOf(c)/2, ch=Math.max(0.05, Math.min(0.9, (rel-25)/55 + (p.nukeDoctrine==='nfu'?0.15:0) - (p.nukeDoctrine==='low'?0.1:0)));
   const tried=(p._armsTried||{})[tid]; if(tried!=null && G.totalDays-tried<60){ addEv('w','📜 Arms Control',`${c.name} will consider new talks in ${60-(G.totalDays-tried)} days.`); return; }
   if(Math.random()<ch){
     (p.armsTreaties=p.armsTreaties||{})[c.id]={ since:G.totalDays, capMe:Math.max(p.nukes||0,1), capThem:c.nukes||0 };
@@ -17602,7 +17612,7 @@ function armsCut(tid){
 }
 function leaveArmsTreaty(tid, why){
   const p=G.player, c=CTRY[tid]; if(!p?.armsTreaties?.[tid]) return;
-  delete p.armsTreaties[tid]; relShift(c,p,-25); p.infamy=(p.infamy||0)+10;
+  delete p.armsTreaties[tid]; relShift(c,p,-25); p.infamy=(p.infamy||0)+10; remember(c,'treaty',-10,`you tore up our arms control treaty (${G.year})`);
   CLIST.forEach(x=>{ if(x!==p && x!==c && !x.annexedBy) relShift(x,p,-3); });
   addEv('w','📜 Treaty Broken',`${why||'You left'} the arms control treaty with ${c.name}: relations −25 with them, −3 worldwide, +10 infamy.`);
   if(!why) renderMilitary();
@@ -17637,6 +17647,261 @@ function launchOnWarning(att, def, retal){
 }
 
 INTEL_OPS.push(...CYBER_OPS);
+// ═══════════════════════════════════════════════════════════════════
+//   DIPLOMACY DEPTH — leaders who remember, refugee flows, Security Council campaigns, bloc leadership
+// ═══════════════════════════════════════════════════════════════════
+
+// ── LEADERS WHO REMEMBER — what you did to (or for) each country. Grudges fade over ~6 years, favours over ~3.
+//    A new leader remembers half. Trust makes them likelier to accept your proposals and shows up on calls. ──
+function memNow(m){ const yrs=(G.totalDays-m.d)/365; return m.w*Math.pow(0.5, yrs/(m.w<0?6:3)); }
+function remember(c, kind, w, text){
+  const p=G.player; if(!p || !c || c===p || c.annexedBy) return;
+  const M=c.mem=c.mem||[], yr=G.year, last=M.find(m=>m.k===kind && m.y===yr);
+  if(last && (kind==='aid'||kind==='refugees'||kind==='spies')){ last.w=Math.max(-25,Math.min(25,last.w+w)); last.t=text; last.d=G.totalDays; }
+  else M.push({ d:G.totalDays, y:yr, k:kind, w, t:text });
+  M.sort((a,b)=>Math.abs(memNow(b))-Math.abs(memNow(a))); if(M.length>10) M.length=10;
+  if(c.relBase) c.relBase[p.id]=Math.max(0,Math.min(100,(c.relBase[p.id]??50)+w*0.25));   // part of it never fades
+}
+function trustOf(c){ return c?.mem?.length ? Math.max(-40, Math.min(40, c.mem.reduce((s,m)=>s+memNow(m),0))) : 0; }
+function topMemories(c, n){ return (c?.mem||[]).map(m=>({ ...m, now:memNow(m) })).filter(m=>Math.abs(m.now)>=1.5).sort((a,b)=>Math.abs(b.now)-Math.abs(a.now)).slice(0,n||2); }
+function memoryLine(c){
+  if(!c || c===G.player) return '';
+  const top=topMemories(c,2); if(!top.length) return '';
+  const t=trustOf(c), col=t>=0?'var(--green)':'var(--red2)';
+  return `<div style="font-size:var(--fs-xs);color:var(--text3);margin-top:4px;line-height:1.35">🧠 Trust <b style="color:${col}">${t>=0?'+':''}${Math.round(t)}</b> · ${top.map(m=>`<span style="color:${m.now>=0?'var(--green)':'var(--red2)'}">${m.now>=0?'▲':'▼'}</span> ${m.t}`).join(' · ')}</div>`;
+}
+// A line the leader may slip into a call: the strongest memory not mentioned in the last six months
+function memoryCallLine(c){
+  const m=topMemories(c,3).find(x=>Math.abs(x.now)>=6 && !(x.said>G.totalDays-180)); if(!m) return '';
+  const orig=c.mem.find(x=>x.d===m.d && x.k===m.k); if(orig) orig.said=G.totalDays;
+  const when = m.y===G.year ? 'this year' : `in ${m.y}`;
+  const L = {
+    aid:['We have not forgotten the help you sent us','My people remember your generosity'],
+    defended:['You stood with us when we were attacked','We remember who came when we called for help'],
+    refugees:['You opened your borders to our people when they fled','Our families found shelter with you'],
+    regime:['You helped bring this government to power','We owe our position to you'],
+    camps:['You paid for the camps that sheltered our people'],
+    abandoned:['You left us alone when we needed you','We called for help, and you did not come'],
+    betrayal:['You attacked us while we called you a friend','We trusted you, and you invaded us'],
+    war:['Your armies invaded our country','We remember the war you brought to us'],
+    land:['You took our land','Our maps still show the provinces you took'],
+    pact:['You walked away from our defence pact'],
+    bloc:['You walked out of our union'],
+    treaty:['You tore up the arms control treaty we signed'],
+    spies:['We caught your spies on our soil'],
+    denounce:['You denounced us before the whole world'],
+    closed:['You closed your borders to our refugees'],
+    ceasefire:['You broke the ceasefire'],
+  }[m.k];
+  if(!L) return '';
+  const s=L[(G.totalDays+m.d)%L.length];
+  return m.now>=0 ? ` ${s}, ${when}.` : ` ${s}, ${when}. We have not forgotten.`;
+}
+// A new head of government remembers half of what the last one did
+function halveMemory(c){ (c.mem||[]).forEach(m=>{ m.w*=0.5; }); }
+
+// ── REFUGEES — wars that go badly, revolutions, nuclear fallout and big disasters push people out. Some reach you. ──
+const REFUGEE = { careDays:180, carePerM:0.004, campPerM:0.5 };
+function refugeeSources(){
+  const worst=c=>Math.min(0,...[...(c.wars||[])].map(id=>frontFor(c,CTRY[id])||0));
+  return CLIST.filter(c=>!c.annexedBy && c.pop>1 && (c.revolution || (c.wars?.size && worst(c)<=-35) || c.fallout?.length || (c.disasters||[]).some(d=>d.severity>=2)))
+    .map(c=>({ c, why: c.fallout?.length?'nuclear fallout' : c.revolution?'civil unrest' : c.wars?.size&&worst(c)<=-35?'the war' : 'a disaster',
+      size: Math.max(0.05, Math.min(4, c.pop*(c.fallout?.length?0.01 : c.revolution?0.006 : c.wars?.size&&worst(c)<=-35?0.004 : 0.002))) }));
+}
+function tickRefugees(p){
+  if(!p) return;
+  if(p.refugeeCare?.length){ p.refugeeCare=p.refugeeCare.filter(r=>{ if(G.totalDays<r.until) return true;
+      const g=r.n*gdppc(p)*0.3; p.gdp+=g; addEv('d','🚶 Refugees Settled',`${fmtPeopleM(r.n)} refugees from ${r.from} have found work: GDP +${fmtShort(g)}.`); return false; }); }
+  if(G.totalDays%30!==5) return;
+  const S=refugeeSources().sort((a,b)=>b.size-a.size).slice(0,3);
+  S.forEach(({c,why,size})=>{
+    if(c===p) return;
+    c.pop=Math.max(0.1, c.pop-size);
+    const nb=[...(RT.nbrs?.[c.id]||[])].map(id=>CTRY[id]).filter(x=>x && !x.annexedBy && !x.wars?.has(c.id));
+    const nearMe = nb.includes(p) || (RT.nbrs?.[c.id]||new Set()).has(p.id);
+    const ra=p._refAsk=p._refAsk||{}, quiet=(ra._last||-1e9)>G.totalDays-45 || (ra[c.id]||-1e9)>G.totalDays-90;   // not every month
+    const askMe = !quiet && !p.wars?.has(c.id) && !document.getElementById('refugee-modal') && (nearMe || (c.rels[p.id]??50)>=70 || (gdppc(p)>25 && Math.random()<0.25));
+    const mine = askMe ? Math.round(size*(nearMe?0.5:0.2)*100)/100 : 0;
+    const rest=size-mine, hosts=nb.filter(x=>x!==p).slice(0,3);
+    hosts.forEach(h=>{ h.pop+=rest/hosts.length; });
+    addWorldEv('w','🚶 Refugee Crisis',`${fmtPeopleM(size)} people flee ${why} in ${c.flag}${c.name}${hosts.length?` into ${hosts.map(h=>h.flag+h.name).join(', ')}`:''}.`,c.flag,'🚶');
+    if(mine>=0.02){ ra._last=G.totalDays; ra[c.id]=G.totalDays; setTimeout(()=>showRefugeeOffer(c.id, mine, why), 400); }
+  });
+}
+function showRefugeeOffer(cid, n, why){
+  const p=G.player, c=CTRY[cid]; if(!p||!c||document.getElementById('refugee-modal')) return;
+  pauseForModal();
+  const care=n*REFUGEE.carePerM*infraCostScale(p), camps=n*REFUGEE.campPerM;
+  const M=document.createElement('div'); M.id='refugee-modal'; M.dataset.cid=cid; M.dataset.n=n;
+  M.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.78);z-index:9400;display:flex;align-items:center;justify-content:center;';
+  const opt=(k,ico,t,d,col)=>`<div onclick="answerRefugees('${k}')" style="cursor:pointer;border:1px solid ${col};border-radius:5px;padding:10px 12px;margin-bottom:8px;background:var(--bg3)">
+    <div style="font-size:var(--fs-md);font-weight:700;color:${col}">${ico} ${t}</div><div style="font-size:var(--fs-xs);color:var(--text2);margin-top:3px">${d}</div></div>`;
+  M.innerHTML=`<div style="background:var(--bg2);border:1px solid var(--border2);border-radius:6px;width:470px;max-width:95vw;max-height:88vh;overflow-y:auto;box-shadow:0 8px 40px rgba(0,0,0,.8)">
+    <div style="padding:14px 18px 10px;border-bottom:1px solid var(--border2);background:linear-gradient(135deg,rgba(255,170,60,.12),transparent)">
+      <div style="font-size:var(--fs-xs);color:var(--text3);text-transform:uppercase;letter-spacing:.12em">Refugee crisis</div>
+      <div style="font-family:'IBM Plex Sans Condensed',sans-serif;font-size:var(--fs-xl);color:var(--gold);font-weight:700">🚶 ${fmtPeopleM(n)} people at your border</div>
+      <div style="font-size:var(--fs-sm);color:var(--text2);margin-top:4px">Families fleeing ${why} in ${c.flag} ${c.name} are asking for shelter. ${leaderFull(c)} is watching how you answer.</div>
+    </div>
+    <div style="padding:12px 18px">
+      ${opt('accept','✅','Take them in',`+${fmtPeopleM(n)} population. Care costs ${fmtShort(care)}/day for ${REFUGEE.careDays} days, then they find work (GDP grows). Housing and happiness feel the strain for a while. ${c.name} remembers (+8 relations); the world approves.`,'var(--green)')}
+      ${opt('camps','🏕️','Fund camps abroad',`Pay ${fmtShort(camps)} once to the UN refugee agency. They stay near home. ${c.name} +4, the world +1.`,'var(--teal)')}
+      ${opt('close','🚫','Close the border','Costs nothing. Some at home approve (stability +1), but the world criticises you and ' + c.name + ' remembers.','var(--red2)')}
+    </div></div>`;
+  document.body.appendChild(M);
+}
+function answerRefugees(k){
+  const M=document.getElementById('refugee-modal'); if(!M) return;
+  const p=G.player, c=CTRY[+M.dataset.cid], n=+M.dataset.n; M.remove(); resumeFromModal(); if(!p||!c) return;
+  if(k==='accept'){
+    p.pop+=n; (p.refugeeCare=p.refugeeCare||[]).push({ n, from:c.name, until:G.totalDays+REFUGEE.careDays });
+    p.happiness=Math.max(0,(p.happiness||50)-Math.min(3,n*1.2));
+    relShift(c,p,8); remember(c,'refugees',8,`you took in our refugees (${G.year})`);
+    CLIST.forEach(x=>{ if(x!==p && x!==c && !x.annexedBy && (x.rels[p.id]??50)>=45 && Math.random()<0.5) relShift(x,p,1); });
+    addEv('d','🚶 Refugees Welcomed',`${fmtPeopleM(n)} refugees from ${c.name} are now in your care (${fmtShort(n*REFUGEE.carePerM*infraCostScale(p))}/day for ${REFUGEE.careDays} days).`);
+    addWorldEv('d','🚶 Open Arms',`${p.flag}${p.name} takes in ${fmtPeopleM(n)} refugees from ${c.flag}${c.name}.`,p.flag,'🚶');
+  } else if(k==='camps'){
+    const cost=n*REFUGEE.campPerM; if(p.treasury<cost){ addEv('w','⚠️ Funds',`The camps need ${fmtShort(cost)}.`); return showRefugeeOffer(c.id,n,'the crisis'); }
+    p.treasury-=cost; relShift(c,p,4); remember(c,'camps',4,`you paid for refugee camps (${G.year})`);
+    CLIST.forEach(x=>{ if(x!==p && !x.annexedBy && Math.random()<0.4) relShift(x,p,1); });
+    addEv('d','🏕️ Camps Funded',`${fmtShort(cost)} to shelter ${fmtPeopleM(n)} refugees from ${c.name} near home.`);
+  } else {
+    p.stability=Math.min(100,(p.stability||50)+1); relShift(c,p,-3); remember(c,'closed',-4,`you closed your border to our refugees (${G.year})`);
+    CLIST.forEach(x=>{ if(x!==p && !x.annexedBy && (x.rels[p.id]??50)>=55 && Math.random()<0.3) relShift(x,p,-1); });
+    addEv('w','🚫 Border Closed',`You turned away ${fmtPeopleM(n)} refugees from ${c.name}.`);
+    addWorldEv('w','🚫 Border Closed',`${p.flag}${p.name} closes its border to refugees from ${c.flag}${c.name}.`,p.flag,'🚫');
+  }
+  p._bud=null; lpRender(); topbarUpdate();
+}
+function refugeeCareDaily(p){ return (p.refugeeCare||[]).reduce((s,r)=>s+r.n*REFUGEE.carePerM,0)*infraCostScale(p); }
+
+// ── SECURITY COUNCIL CAMPAIGN — run for an elected seat when one opens in your regional group ──
+const UNSC_CAMPAIGN = { launch:2, lobby:[1,5,20] };
+function unscNextSeat(p){
+  if(!G.un) initUN(); const g=UN_GROUP(p);
+  const seats=G.un.elected.map(s=>({ ...s, c:CLIST.find(x=>x.abbr===s.abbr) })).filter(s=>s.c && UN_GROUP(s.c)===g).sort((a,b)=>a.end-b.end);
+  const nextSession=Math.ceil((G.totalDays+1)/365)*365;
+  if(!seats.length) return null;
+  const s=seats[0]; return { seat:s, day:Math.max(nextSession, Math.ceil(s.end/365)*365), group:g };
+}
+function unscVotes(p){
+  const C=G.un?.campaign, spent=C?.spent||0, mem=unMembers().filter(x=>x!==p);
+  const blocs=x=>sharedCoalitions(x,p).length;
+  let v=0;
+  mem.forEach(x=>{ const s=((x.rels[p.id]??50)-45)/12 + Math.log10(1+spent)*0.9 + blocs(x)*0.3 + trustOf(x)/20 - (p.infamy||0)/25
+      - (isSanctioned(p)?2:0) - (x.wars?.has(p.id)?6:0) + (x.allies?.has(p.id)?1:0);
+    v+=1/(1+Math.exp(-s)); });
+  return { votes:Math.round(v), need:Math.ceil(mem.length*2/3), total:mem.length };
+}
+function unscCampaign(amount){
+  const p=G.player; if(!p) return; if(!G.un) initUN();
+  if(getUNCouncil().some(m=>m.c===p)){ addEv('i','🗳️ Security Council','You already sit on the Council.'); return; }
+  const C=G.un.campaign;
+  const cost = C ? amount : UNSC_CAMPAIGN.launch;
+  if(p.treasury<cost){ addEv('w','🗳️ Campaign',`Needs ${fmtShort(cost)}.`); return; }
+  p.treasury-=cost;
+  if(!C){ G.un.campaign={ start:G.totalDays, spent:cost, abbr:p.abbr }; addEv('d','🗳️ Campaign Launched',`You are running for an elected seat on the UN Security Council. Lobby members before the vote.`);
+    addWorldEv('i','🗳️ UN Campaign',`${p.flag}${p.name} launches its campaign for a Security Council seat.`,p.flag,'🗳️'); }
+  else { C.spent+=cost; addEv('d','🗳️ Lobbying',`${fmtShort(cost)} on development pledges and diplomacy. Projected votes: ${unscVotes(p).votes}.`); }
+  renderUN(); topbarUpdate();
+}
+// During the yearly session: if you campaigned for your group's open seat, the General Assembly votes
+function unscElectionFor(oldSeat, grp, pick){
+  const p=G.player, C=G.un?.campaign; if(!p || !C || C.abbr!==p.abbr || UN_GROUP(p)!==grp) return pick;
+  if(getUNCouncil().some(m=>m.c===p)) return pick;
+  const r=unscVotes(p); G.un.campaign=null;
+  if(r.votes>=r.need){
+    addWorldEv('d','🗳️ Security Council',`${p.flag}${p.name} wins an elected seat on the Security Council with ${r.votes} of ${r.total} votes.`,p.flag,'🗳️');
+    showCrisisPopup('🗳️','Security Council Seat Won',`The General Assembly elected you to the Security Council with ${r.votes} of ${r.total} votes (${r.need} needed). You sit on the Council for two years.`);
+    return p;
+  }
+  addEv('w','🗳️ Election Lost',`You won ${r.votes} of ${r.total} votes; ${r.need} were needed. ${pick?.name||'Another candidate'} takes the seat. Improve relations and try again.`);
+  return pick;
+}
+function renderUNSCCampaign(p){
+  if(!G.un) initUN();
+  const seat=getUNCouncil().find(m=>m.c===p);
+  if(seat) return `<div style="font-size:var(--fs-xs);color:var(--green);margin:-4px 0 8px">${seat.permanent?'🛡️ You hold a permanent seat with a veto.':`🗳️ You hold an elected seat until ${fmtDateIn(seat.end-G.totalDays)}.`}</div>`;
+  const nx=unscNextSeat(p), C=G.un.campaign, r=unscVotes(p);
+  const col=r.votes>=r.need?'var(--green)':r.votes>=r.need*0.8?'var(--gold)':'var(--red2)';
+  return `<div style="background:var(--bg3);border:1px dashed var(--gold3);border-radius:4px;padding:8px 10px;margin:-2px 0 8px;font-size:var(--fs-xs);color:var(--text2)">
+    <div style="font-size:var(--fs-sm);color:var(--gold);font-weight:700;margin-bottom:3px">🗳️ Run for the Security Council</div>
+    ${nx?`Next seat in your group (${nx.group}) opens ${fmtDateIn(nx.day-G.totalDays)}, held now by ${nx.seat.c.flag} ${nx.seat.c.name}.`:'No elected seats belong to your regional group right now.'}
+    <div style="display:flex;justify-content:space-between;margin-top:5px"><span>Projected votes</span><b style="color:${col}">${r.votes} / ${r.total} <span style="color:var(--text3);font-weight:400">(${r.need} needed)</span></b></div>
+    <div style="height:5px;background:var(--bg4);border-radius:3px;margin:4px 0;position:relative"><div style="height:100%;width:${Math.min(100,r.votes/r.total*100)}%;background:${col};border-radius:3px"></div><div style="position:absolute;left:${r.need/r.total*100}%;top:-2px;bottom:-2px;width:1px;background:var(--text)"></div></div>
+    <div style="color:var(--text3)">Votes follow relations, trust, shared blocs and lobbying; infamy and sanctions cost you. A seat lasts two years.</div>
+    <div style="display:flex;gap:5px;margin-top:6px;flex-wrap:wrap">${!C?`<button class="eab gold" ${nx?'':'disabled'} onclick="unscCampaign()">🗳️ Launch campaign (${fmtShort(UNSC_CAMPAIGN.launch)})</button>`
+      :UNSC_CAMPAIGN.lobby.map(a=>`<button class="eab primary" onclick="unscCampaign(${a})">Lobby ${fmtShort(a)}</button>`).join('')+`<span style="align-self:center;color:var(--text3)">spent ${fmtShort(C.spent)}</span>`}</div>
+  </div>`;
+}
+
+// ── YOUR BLOC — trade union, defence pact and currency union, with summits and applicants ──
+const BLOC_TRADE = { rev:0.10, freight:0.25, growthPerMember:0.0006, growthCap:0.004 };
+const BLOC_CURRENCY = { rev:0.05, freight:0.10, growthPerMember:0.0003, growthCap:0.003 };
+function blocAgree(){ const p=G.player, mem=coalitionMembers('CUSTOM').filter(m=>m!==p); if(!mem.length) return 1;
+  const avg=mem.reduce((s,m)=>s+(m.rels[p.id]??50)+trustOf(m)/2,0)/mem.length; return Math.max(0.05,Math.min(0.97,(avg-50)/25)); }
+function upgradeBloc(kind){
+  const p=G.player, C=COALITIONS.CUSTOM; if(!p||!C) return;
+  if(kind==='currency' && !C.trade){ addEv('w','💱 Common Currency','Form a trade union first.'); return; }
+  const ch=blocAgree();
+  if(Math.random()>ch){ addEv('w',`${C.ico} Members Hesitate`,`Not enough members agreed (${Math.round(ch*100)}% chance; it rises with their relations and trust in you).`); G._blocTry=G.totalDays; renderCoalitions(); return; }
+  if(kind==='trade'){ C.trade={...BLOC_TRADE}; addEv('d',`${C.ico} Trade Union`,`"${C.name}" is now a customs union: trade between members earns +10%, ships 25% cheaper, and every member adds growth.`); }
+  if(kind==='defence'){ C.defence=true; coalitionMembers('CUSTOM').forEach(m=>{ if(m!==p){ m.allies.add(p.id); p.allies.add(m.id); } }); addEv('d',`${C.ico} Mutual Defence`,`"${C.name}" members now defend each other.`); }
+  if(kind==='currency'){ const nm=(document.getElementById('bloc-cur')?.value||'').trim().slice(0,20)||'Union Dinar'; C.currency={ name:nm, since:G.year };
+    addEv('d',`💱 ${nm}`,`"${C.name}" adopts a common currency, the ${nm}: no exchange costs (+5% on trade between members), more growth, but a crisis in one member now shakes all of them.`); }
+  addWorldEv('i',`${C.ico} ${C.name}`,`"${escHtml(C.name)}" ${kind==='trade'?'forms a customs union':kind==='defence'?'becomes a defence pact':'launches a common currency'}.`,p.flag,C.ico);
+  renderCoalitions();
+}
+function blocSummit(){
+  const p=G.player, C=COALITIONS.CUSTOM; if(!p||!C) return;
+  const mem=coalitionMembers('CUSTOM').filter(m=>m!==p), cost=0.2*Math.max(1,mem.length);
+  if((G.blocSummit||-1e9)>G.totalDays-180){ addEv('w',`${C.ico} Summit`,`The next summit can be held in ${180-(G.totalDays-G.blocSummit)} days.`); return; }
+  if(p.treasury<cost){ addEv('w',`${C.ico} Summit`,`A summit costs ${fmtShort(cost)}.`); return; }
+  p.treasury-=cost; G.blocSummit=G.totalDays;
+  mem.forEach(m=>{ relShift(m,p,5); if(m.relBase) m.relBase[p.id]=Math.min(100,(m.relBase[p.id]??50)+2); });
+  (p.apprTempBoosts=p.apprTempBoosts||[]).push({ dailyAmount:2/30, daysLeft:30, label:`${C.name} summit` });
+  addEv('d',`${C.ico} Summit Hosted`,`Leaders of "${C.name}" met in your capital: relations +5 with every member, approval +2 over the month.`);
+  addWorldEv('d',`${C.ico} Summit`,`${p.flag}${p.name} hosts the "${escHtml(C.name)}" summit.`,p.flag,C.ico);
+  renderCoalitions(); topbarUpdate();
+}
+function tickBloc(p){
+  const C=COALITIONS.CUSTOM; if(!p||!C||G.totalDays%30!==17) return;
+  // countries that like you ask to join
+  G.customApplicants=(G.customApplicants||[]).filter(a=>{ const t=CLIST.find(c=>c.abbr===a); return t && !t.annexedBy && !inCoalition(t,'CUSTOM'); });
+  const cand=CLIST.filter(t=>t!==p && !t.annexedBy && !t.vassalOf && !inCoalition(t,'CUSTOM') && !G.customApplicants.includes(t.abbr) && (t.rels[p.id]??50)+trustOf(t)/2>=72 && !t.wars?.has(p.id))
+    .sort((a,b)=>(b.rels[p.id]??50)-(a.rels[p.id]??50));
+  if(cand.length && Math.random()<0.25 && coalitionMembers('CUSTOM').length-1<CUSTOM_MAX_MEMBERS){ const t=cand[0]; G.customApplicants.push(t.abbr);
+    addEv('d',`${C.ico} Application`,`${t.flag}${t.name} has applied to join "${C.name}". Accept or decline it in the Coalitions tab.`); }
+  // a shared currency shares crises
+  if(C.currency){ const sick=coalitionMembers('CUSTOM').find(m=>['CCC','CC','D'].includes(m.fiscal?.rating) || m.revolution);
+    if(sick && Math.random()<0.5){ coalitionMembers('CUSTOM').forEach(m=>{ m.gdp*=0.997; });
+      addEv('w',`💱 ${C.currency.name} Under Pressure`,`A crisis in ${sick.name} rattles the ${C.currency.name}: every member's GDP −0.3%.`); } }
+}
+function answerBlocApplicant(abbr, yes){
+  const p=G.player, C=COALITIONS.CUSTOM, t=CLIST.find(c=>c.abbr===abbr); if(!C||!t) return;
+  G.customApplicants=(G.customApplicants||[]).filter(a=>a!==abbr);
+  if(yes){ joinCoalition(t,'CUSTOM'); addEv('d',`${C.ico} New Member`,`${t.flag}${t.name} joins "${C.name}".`); addWorldEv('i',`${C.ico} ${C.name}`,`${t.flag}${t.name} joins "${escHtml(C.name)}".`,t.flag,C.ico); }
+  else { relShift(t,p,-4); addEv('i',`${C.ico} Application Declined`,`You turned down ${t.name}'s application (relations −4).`); }
+  renderCoalitions();
+}
+function renderBlocExtras(p){
+  const C=COALITIONS.CUSTOM; if(!C) return '';
+  const ch=Math.round(blocAgree()*100), apps=(G.customApplicants||[]).map(a=>CLIST.find(c=>c.abbr===a)).filter(Boolean);
+  const left=Math.max(0,(G.blocSummit??-1e9)+180-G.totalDays);
+  const badge=(on,ico,t)=>`<span style="font-size:var(--fs-xs);padding:1px 6px;border-radius:9px;border:1px solid ${on?'var(--green)':'var(--border2)'};color:${on?'var(--green)':'var(--text3)'}">${ico} ${t}</span>`;
+  return `<div style="margin-top:8px;border-top:1px solid var(--border);padding-top:7px">
+    <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px">${badge(!!C.trade,'🤝','Trade union')}${badge(!!C.defence,'🛡️','Defence pact')}${badge(!!C.currency,'💱',C.currency?`Currency: ${escHtml(C.currency.name)}`:'Common currency')}</div>
+    ${(!C.trade||!C.defence||!C.currency)?`<div style="font-size:var(--fs-xs);color:var(--text3);margin-bottom:4px">Deepen the union (members agree ${ch}% of the time, more with better relations and trust):</div>
+    <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
+      ${!C.trade?`<button class="eab primary" style="font-size:var(--fs-xs)" onclick="upgradeBloc('trade')">🤝 Form trade union</button>`:''}
+      ${!C.defence?`<button class="eab primary" style="font-size:var(--fs-xs)" onclick="upgradeBloc('defence')">🛡️ Add mutual defence</button>`:''}
+      ${C.trade&&!C.currency?`<input id="bloc-cur" maxlength="20" placeholder="Currency name" style="width:120px;background:var(--bg4);border:1px solid var(--border2);color:var(--text);padding:3px 6px;border-radius:3px;font-size:var(--fs-xs)"><button class="eab primary" style="font-size:var(--fs-xs)" onclick="upgradeBloc('currency')">💱 Launch common currency</button>`:''}
+    </div>`:''}
+    <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;align-items:center"><button class="eab gold" style="font-size:var(--fs-xs)" ${left?'disabled':''} onclick="blocSummit()">🏛️ Host summit (${fmtShort(0.2*Math.max(1,coalitionMembers('CUSTOM').length-1))})</button>
+      <span style="font-size:var(--fs-xs);color:var(--text3)">${left?`next in ${left} days`:'relations +5 with every member, approval +2'}</span></div>
+    ${apps.length?`<div style="margin-top:7px;font-size:var(--fs-xs);color:var(--gold)">Applications to join</div>${apps.map(t=>`<div style="display:flex;align-items:center;gap:6px;padding:3px 0;font-size:var(--fs-sm)"><span>${t.flag}</span><span style="flex:1">${t.name} <span style="color:var(--text3);font-size:var(--fs-xs)">rel ${Math.round(t.rels[p.id]??50)}</span></span>
+      <button class="eab success" style="font-size:var(--fs-xs);padding:1px 7px" onclick="answerBlocApplicant('${t.abbr}',true)">Accept</button><button class="eab" style="font-size:var(--fs-xs);padding:1px 7px" onclick="answerBlocApplicant('${t.abbr}',false)">Decline</button></div>`).join('')}`:''}
+  </div>`;
+}
 
 // Weekly war simulation + AI peace-seeking
 function tickWars(){ const g=tickWarsGen(); while(!g.next().done){} }
@@ -18070,7 +18335,8 @@ function unAnnualSession(){
     const pool = unMembers().filter(x=>!onCouncil.has(x.abbr) && !x.vassalOf && UN_GROUP(x)===grp && x!==old);
     if(!pool.length) return s;
     const weight = x => Math.sqrt(Math.max(1,x.gdp)) * (1 + (CLIST.reduce((a,o)=>a+(o.rels[x.id]??50),0)/CLIST.length)/50) * (0.5+Math.random());
-    const pick = pool.sort((a,b)=>weight(b)-weight(a))[0];
+    let pick = pool.sort((a,b)=>weight(b)-weight(a))[0];
+    pick = unscElectionFor(old, grp, pick) || pick;                // your campaign: the General Assembly votes
     onCouncil.add(pick.abbr);
     return { abbr:pick.abbr, end:G.totalDays+730 };
   });
@@ -18701,7 +18967,7 @@ function leaveCoalition(k){
   G.coalitions[k].members = G.coalitions[k].members.filter(a=>a!==p.abbr);
   coalitionMembers(k).forEach(m=>{
     m.relBase[p.id]=Math.max(0,(m.relBase[p.id]??50)-COALITION_REL_BONUS); p.relBase[m.id]=Math.max(0,(p.relBase[m.id]??50)-COALITION_REL_BONUS);
-    relShift(m,p,-10);
+    relShift(m,p,-10); remember(m,'bloc',-5,`you left ${C.name} (${G.year})`);
     if(C.defence && !sharedCoalitions(m,p).some(x=>COALITIONS[x].defence)){ m.allies.delete(p.id); p.allies.delete(m.id); }
   });
   G.coalitionApps[k]=G.totalDays;
@@ -18717,7 +18983,7 @@ function pruneCoalitions(){
 
 
 // ── PLAYER-FOUNDED COALITION (one per game, up to 5 invited members) ──
-const CUSTOM_MAX_MEMBERS = 5;
+const CUSTOM_MAX_MEMBERS = 15;
 const CUSTOM_MIN_REL = 60;            // only countries on good terms can be invited
 const CUSTOM_INVITE_COOLDOWN = 90;
 const CUSTOM_ICONS = ['⭐','🦅','🦁','🌐','⚜️','🔱','🕊️','🏛️'];
@@ -18729,7 +18995,9 @@ function foundCoalition(){
   if(name.length<3){ addEv('w','🤝 Name Required','Give your coalition a name (3–40 characters).'); return; }
   const ico=document.getElementById('cc-ico')?.value||'⭐';
   const defence=!!document.getElementById('cc-def')?.checked;
+  const tradeU=!!document.getElementById('cc-trade')?.checked, curName=(document.getElementById('cc-cur')?.value||'').trim().slice(0,20);
   COALITIONS.CUSTOM = { name, ico, color:'#c8a84b', defence, unanimous:true, threshold:CUSTOM_MIN_REL, custom:true,
+    ...(tradeU||curName ? { trade:{...BLOC_TRADE} } : {}), ...(curName ? { currency:{ name:curName, since:G.year } } : {}),
     founder:p.abbr, desc:`Founded by ${p.name} in ${G.year}. ${defence?'Mutual defence pact.':'Political and economic partnership.'}`,
     region:'By invitation', eligible:()=>false };
   G.coalitions.CUSTOM = { members:[p.abbr] };
@@ -18743,7 +19011,7 @@ function inviteOdds(t){
   const p=G.player;
   let rel=(t.rels[p.id]??50);
   if(rel<CUSTOM_MIN_REL || t.wars.has(p.id)) return 0;
-  let odds=(rel-CUSTOM_MIN_REL)/30 + (t.allies.has(p.id)?0.2:0) + sharedCoalitions(t,p).length*0.05 - (p.infamy||0)/100;
+  let odds=(rel-CUSTOM_MIN_REL)/30 + trustOf(t)/100 + (t.allies.has(p.id)?0.2:0) + sharedCoalitions(t,p).length*0.05 - (p.infamy||0)/100;
   if(COALITIONS.CUSTOM?.defence && [...t.allies].some(id=>CTRY[id]?.wars.has(p.id))) odds-=0.5;  // won't bind itself against its own allies
   return Math.max(0,Math.min(0.95,odds));
 }
@@ -18790,6 +19058,8 @@ function renderCustomCoalitionCard(){
         <input id="cc-name" maxlength="40" placeholder="Coalition name" style="flex:1;background:var(--bg4);border:1px solid var(--border2);color:var(--text);padding:4px 6px;border-radius:3px;font-size:var(--fs-sm);">
       </div>
       <label style="font-size:var(--fs-xs);color:var(--text3);display:flex;align-items:center;gap:5px;margin-bottom:6px;"><input type="checkbox" id="cc-def"> Mutual defence pact (members fight for each other)</label>
+      <label style="font-size:var(--fs-xs);color:var(--text3);display:flex;align-items:center;gap:5px;margin-bottom:6px;"><input type="checkbox" id="cc-trade" checked> 🤝 Trade union (+10% on trade between members, cheaper freight, growth per member)</label>
+      <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;font-size:var(--fs-xs);color:var(--text3)">💱 Common currency (optional): <input id="cc-cur" maxlength="20" placeholder="e.g. Crescent Dinar" style="flex:1;background:var(--bg4);border:1px solid var(--border2);color:var(--text);padding:3px 6px;border-radius:3px;font-size:var(--fs-xs)"></div>
       <button class="eab primary" onclick="foundCoalition()">Found Coalition</button>
     </div>`;
   }
@@ -18808,6 +19078,7 @@ function renderCustomCoalitionCard(){
       <span>${m.flag}</span><span style="flex:1;color:var(--text)">${m.name}</span>
       ${m===p?'<span style="font-size:var(--fs-xs);color:var(--gold)">Founder</span>':`<span style="font-size:var(--fs-xs);color:var(--text3)">Rel ${Math.round(m.rels[p.id]??50)}</span>
       <button class="eab" style="font-size:var(--fs-xs);padding:1px 6px" onclick="expelFromCoalition('${m.abbr}')">Expel</button>`}</div>`).join('')}</div>
+    ${renderBlocExtras(p)}
     ${full?`<div style="font-size:var(--fs-xs);color:var(--text3);margin-top:6px;">Coalition is full.</div>`:
       cands.length?`<div style="display:flex;gap:6px;margin-top:8px;">
         <select id="cc-invite" style="flex:1;background:var(--bg4);border:1px solid var(--border2);color:var(--text);font-size:var(--fs-sm);padding:3px 5px;border-radius:3px;">
@@ -19909,7 +20180,7 @@ document.addEventListener('DOMContentLoaded', mobileSetup);
 // ═══ ANDROID APP: version stamp and self-update ═══
 // The same page runs on claude.ai and inside the Android app (window.AtlasApp). In the app it checks the
 // update server on start (and from the menu), downloads a newer game file and offers to restart into it.
-const ATLAS_BUILD = 213;
+const ATLAS_BUILD = 214;
 // ── PC / Mac app: the game's own website (GitHub Pages) installs as a desktop app from Chrome or Edge ──
 const IS_WEBAPP = /\.github\.io$/i.test(location.hostname);
 const IS_INSTALLED = (()=>{ try{ return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches; }catch(e){ return false; } })();
@@ -20303,6 +20574,7 @@ function renderUN(){
 
     <div class="sec">🛡️ Security Council (15 seats)</div>
     <div style="background:var(--bg3);border:1px solid var(--border2);border-radius:3px;padding:6px 8px;margin-bottom:8px;">${councilRows}</div>
+    ${renderUNSCCampaign(p)}
 
     <div class="sec">📋 Propose Resolution <span style="font-size:var(--fs-xs);color:var(--text3);font-family:'IBM Plex Sans Condensed',sans-serif;">every member votes · P5 can veto</span></div>
     <div style="margin-bottom:8px;">${targetSelect}${yearsSel}${monthsSel}${resolutionBtns}</div>
@@ -20560,7 +20832,7 @@ function pDiplo(tid,action,confirmed){
       return;
     }
     const um=unMandate(p,c);
-    if(cf){ p.infamy=(p.infamy||0)+CEASEFIRE_BREAK.infamy; CLIST.forEach(x=>{ if(x!==p && !x.annexedBy) relShift(x,p,-CEASEFIRE_BREAK.rel); });
+    if(cf){ remember(c,'ceasefire',-15,`you broke the UN ceasefire (${G.year})`); p.infamy=(p.infamy||0)+CEASEFIRE_BREAK.infamy; CLIST.forEach(x=>{ if(x!==p && !x.annexedBy) relShift(x,p,-CEASEFIRE_BREAK.rel); });
       G.ceasefires=G.ceasefires.filter(x=>x!==cf); (G.unActive||[]).forEach(a=>{ if(a.type==='peace' && ((a.target===p.id&&a.target2===c.id)||(a.target===c.id&&a.target2===p.id))) a.ended=true; });
       addWorldEv('w','💥 Ceasefire Broken',`${p.flag}${p.name} broke the UN ceasefire with ${c.flag}${c.name}.`,p.flag,'💥'); }
     declareWar(p,c,true);
