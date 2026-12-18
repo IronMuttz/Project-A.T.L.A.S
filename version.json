@@ -1,7 +1,7 @@
 {
-  "version": 209,
+  "version": 210,
   "file": "index.html",
   "minApp": 1,
   "apk": "https://github.com/IronMuttz/Project-A.T.L.A.S/raw/main/ATLAS.apk",
-  "notes": "v209: iPad crash fixes. The glow around the selected country made Safari use more and more memory the further you zoomed in, until the iPad restarted the game: on iPhone and iPad the selected country now gets a bold white outline instead. The map's name layer uses less memory on Apple devices. And if a device ever runs out of memory while loading the HD voices, the next launch skips them (with a note) instead of crashing again."
+  "notes": "v210: Cleaner map and a better-sized interface. The game now opens on your country with its whole region around it, not a close-up. Country names read as words instead of giant scattered letters, and their size suits your screen. A scale bar in the map's corner shows distances in km as you zoom. On computers the interface sizes itself to the screen: bigger on large and ultrawide monitors, smaller on laptops so the map gets more room. Change it any time in \u2630 Menu \u2192 Interface size."
 }

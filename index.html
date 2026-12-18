@@ -184,6 +184,9 @@ body{font-family:'IBM Plex Sans Condensed',sans-serif;color:var(--text);font-siz
 .tbbtn{font-family:'IBM Plex Sans Condensed',sans-serif;font-size:var(--fs-md);font-weight:700;letter-spacing:.04em;padding:1px 7px;line-height:1.3;background:var(--bg3);border:1px solid var(--border);color:var(--text2);cursor:pointer;border-radius:2px;transition:all .15s;}
 .tbbtn:hover{border-color:var(--teal2);color:var(--teal);}
 
+/* ── INTERFACE SIZE (computers): panels, top bar and ticker scale together; the map keeps its own pixels ── */
+body:not(.mob) .topbar, body:not(.mob) #lp, body:not(.mob) #rp, body:not(.mob) .ticker, body:not(.mob) .map-leg, body:not(.mob) .mctrl{ zoom:var(--uiz,1); }
+
 /* ── GAME BODY LAYOUT ── */
 .gbody{flex:1;display:flex;flex-direction:row;overflow:hidden;min-height:0;}
 
@@ -419,6 +422,11 @@ body.atlas-speaking #atlas-meter{display:inline-flex;}
 .tt-n{font-family:'IBM Plex Sans Condensed',sans-serif;font-weight:600;letter-spacing:.03em;font-size:14px;color:var(--gold);margin-bottom:3px;}
 .tt-r{display:flex;justify-content:space-between;gap:14px;font-size:14px;color:var(--text2);line-height:1.6;}
 .tt-r b{color:var(--text);font-family:'IBM Plex Sans Condensed',sans-serif;font-weight:400;}
+#map-scale{ position:absolute; left:10px; bottom:6px; z-index:101; display:flex; align-items:center; gap:7px; pointer-events:none;
+  font:600 12px 'IBM Plex Sans Condensed',sans-serif; color:var(--text); letter-spacing:.03em; text-shadow:0 1px 2px #000; }
+#map-scale i{ display:block; height:7px; border:2px solid rgba(220,235,255,.85); border-top:none; box-shadow:0 1px 2px rgba(0,0,0,.7); }
+body.mob #map-scale{ left:8px; bottom:8px; font-size:11px; }
+body:not(.mob) #map-scale{ font-size:calc(12px * var(--uiz,1)); }   /* text follows the interface size; the bar itself stays true to the map */
 .map-leg{position:absolute;bottom:30px;left:6px;background:rgba(4,8,15,.9);border:1px solid var(--border);border-radius:3px;padding:6px 9px;z-index:100;font-size:15px;}
 .ml{display:flex;align-items:center;gap:5px;margin-bottom:2px;color:var(--text3);}
 .ml-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;}
@@ -1720,6 +1728,7 @@ body.mob .rrow{ min-height:36px; }
         <div class="ml"><div class="ml-ln" style="background:#4cf2b0"></div>Your Trade</div>
         <div class="ml"><div class="ml-ln" style="background:rgba(255,85,85,.65)"></div>Your War</div>
       </div>
+      <div id="map-scale" title="Map scale"><i></i><b></b></div>
       <div class="mctrl">
         <button class="mc" id="mc-terrain" onclick="toggleTerrain()" title="Map style" aria-label="Change map style">🗺️</button>
         <button class="mc" onclick="mzoom(1.4)">+</button>
@@ -1811,6 +1820,7 @@ body.mob .rrow{ min-height:36px; }
       <button class="ombt cnt" onclick="mreset();closeOv('menuov')">🗺️ Reset Map</button>
       <button class="ombt cnt" id="menu-mapstyle" onclick="toggleTerrain()">🗺️ Map style: Political</button>
       <button class="ombt cnt" id="menu-warfx" onclick="toggleWarFx()">💥 War effects: On</button>
+      <button class="ombt cnt" id="menu-uisize" onclick="cycleUiSize()">🖥️ Interface size: Auto</button>
       <button class="ombt cnt" onclick="closeOv('menuov');openReport()">🐞 Report an Issue</button>
       <button class="ombt cnt install-app-btn" hidden onclick="closeOv('menuov');installApp()">💻 Install as PC app</button>
       <button class="ombt rst" style="margin-top:4px;" onclick="doRestart()">↺ New Game</button>
@@ -7237,7 +7247,7 @@ function initMap(){
   }
 
   G.zoomer=d3.zoom().scaleExtent([1,14]).translateExtent(mapWorldBounds())
-    .on('zoom',e=>{ g.attr('transform',e.transform); isleZoom(e.transform.k); ovlFollow(e.transform); G._viewMovedAt=performance.now(); });
+    .on('zoom',e=>{ g.attr('transform',e.transform); isleZoom(e.transform.k); ovlFollow(e.transform); G._viewMovedAt=performance.now(); scaleBarSoon(); });
   svg.call(G.zoomer);
   mapHome(false);
 
@@ -7374,7 +7384,7 @@ function focusPlayerCountry(){
   }
   const [[x0,y0],[x1,y1]]=G.path.bounds(geom);
   const kHome=mapHomeTransform().k;
-  const k=Math.max(kHome, Math.min(10, 0.62/Math.max((x1-x0)/G.W,(y1-y0)/G.H)));
+  const k=Math.max(kHome, Math.min(6, 0.34/Math.max((x1-x0)/G.W,(y1-y0)/G.H)));   // your country with its region around it
   const cx=(x0+x1)/2, cy=(y0+y1)/2;
   let t=d3.zoomIdentity.translate(G.W/2,G.H/2).scale(k).translate(-cx,-cy);
   try{ t=G.zoomer.constrain()(t, [[0,0],[G.W,G.H]], G.zoomer.translateExtent()); }catch(e){}
@@ -7644,6 +7654,39 @@ function terrainPlace(){
   d3.select('#sphere-clip path').attr('d', G.path({type:'Sphere'}));
 }
 function mreset(){ mapHome(true); }
+// ── Interface size ── Auto fits the screen: about 120% on a big 1440p/ultrawide monitor, 100% at 1080p, ~85% on a
+// small laptop (leaving the map more room). Or pick a size from the Menu; it's remembered on this device.
+const UI_SIZES=['auto',0.85,0.9,1,1.1,1.2,1.35];
+function uiSizePref(){ try{ return localStorage.getItem('atlas_ui')||'auto'; }catch(e){ return 'auto'; } }
+function uiZoomAuto(){ const s=Math.min(innerWidth/1920, innerHeight/1080); return Math.max(0.85, Math.min(1.25, Math.pow(s,0.8))); }
+function applyUiSize(){
+  const pr=uiSizePref(), z = pr==='auto' ? uiZoomAuto() : (+pr||1);
+  if(Math.abs((G._uiz||0)-z)<0.004 && G._uizApplied) return;
+  G._uiz=z; G._uizApplied=true; document.documentElement.style.setProperty('--uiz', z.toFixed(3));
+  const b=document.getElementById('menu-uisize'); if(b) b.textContent=`🖥️ Interface size: ${pr==='auto'?'Auto ('+Math.round(z*100)+'%)':Math.round(z*100)+'%'}`;
+  requestAnimationFrame(()=>window.dispatchEvent(new Event('resize')));          // the map takes the room the panels leave
+}
+function cycleUiSize(){
+  const i=UI_SIZES.findIndex(v=>String(v)===String(uiSizePref())), nx=UI_SIZES[(i+1)%UI_SIZES.length];
+  try{ localStorage.setItem('atlas_ui', String(nx)); }catch(e){}
+  G._uizApplied=false; applyUiSize();
+}
+applyUiSize();
+window.addEventListener('resize', ()=>{ scaleBarSoon(); if(uiSizePref()==='auto' && !document.body.classList.contains('mob')){ const z=uiZoomAuto(); if(Math.abs(z-(G._uiz||0))>0.02){ G._uizApplied=false; applyUiSize(); } } });
+// ── Map scale bar: how far 1 cm on screen is, in km, updated as you zoom ──
+let _sbRaf=0;
+function scaleBarSoon(){ if(!_sbRaf) _sbRaf=requestAnimationFrame(()=>{ _sbRaf=0; scaleBarUpdate(); }); }
+function scaleBarUpdate(){
+  const el=document.getElementById('map-scale'), sv=document.getElementById('mapsvg'); if(!el || !sv || !G.proj?.invert) return;
+  const t=d3.zoomTransform(sv), W=G.W||sv.clientWidth, H=G.H||sv.clientHeight, y=H*0.62;
+  const inv=x=>G.proj.invert([(x-t.x)/t.k, (y-t.y)/t.k]);
+  const a=inv(W/2-50), b=inv(W/2+50); if(!a||!b||!isFinite(a[0])||!isFinite(b[0])){ el.style.display='none'; return; }
+  const kmPer100=d3.geoDistance(a,b)*6371; if(!(kmPer100>0)){ el.style.display='none'; return; }
+  const maxPx=document.body.classList.contains('mob')?90:130, raw=kmPer100*maxPx/100, p=Math.pow(10,Math.floor(Math.log10(raw)));
+  const km=[5,2,1].map(m=>m*p).find(v=>v<=raw)||p, px=km/kmPer100*100;
+  el.style.display=''; el.querySelector('i').style.width=px.toFixed(0)+'px';
+  el.querySelector('b').textContent = `${fmtNum(km)} km`;
+}
 // The world's outline on screen (the map can be panned up to its edges, never into empty space)
 function mapWorldBounds(){
   if(!G.path) return [[0,0],[G.W||1,G.H||1]];
@@ -8331,6 +8374,7 @@ function drawMapLabels(ctx, toCP, k, W, H, p, ts){
     ctx.textAlign='center'; ctx.textBaseline='middle';
     ctx.globalAlpha = labelAlpha;
     const placed=[];
+    const LBLMAX=Math.max(12, Math.min(22, Math.min(W,H)/42));            // name size limit follows the map's size (phones ~12px, big screens 22px)
     for(const id of G._labelOrder){
       const cc=CTRY[parseInt(id)], Lb=G._labels[id];
       if(!cc || !Lb || !Lb.spine || cc.annexedBy) continue;
@@ -8344,7 +8388,7 @@ function drawMapLabels(ctx, toCP, k, W, H, p, ts){
       }
       // Use the full name when it fits; otherwise a common short form (e.g. United Kingdom → Britain)
       let W1=G._labelW[cc.id].full;
-      const fit=w=>Math.min(24, Lb.Tfit*k*0.48, (lenPx*0.8)/w);   // slightly smaller than the land allows
+      const fit=w=>Math.min(LBLMAX, Lb.Tfit*k*0.48, (lenPx*0.8)/w);   // slightly smaller than the land allows, never shouting
       if(fit(W1.w)<7 && G._labelW[cc.id].short) W1=G._labelW[cc.id].short;
       const name=W1.nm, n=name.length;
       let fs=fit(W1.w);
@@ -8356,7 +8400,7 @@ function drawMapLabels(ctx, toCP, k, W, H, p, ts){
       if(x1+fs<0||x0-fs>W||y1+fs<0||y0-fs>H) continue;
       // letter spacing fills ~85% of the spine (capped so short names don't scatter)
       const natural=W1.w*fs;
-      const spacing = n>1 ? Math.max(0, Math.min(fs*1.8, (lenPx*0.85-natural)/(n-1))) : 0;
+      const spacing = n>1 ? Math.max(0, Math.min(fs*0.75, (lenPx*0.85-natural)/(n-1))) : 0;   // letters stay together as a word
       const total=natural+spacing*(n-1);
       const cum=[0]; for(let i=1;i<pts.length;i++) cum.push(cum[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));
       const at=s=>{ s=Math.max(0,Math.min(cum[cum.length-1],s)); let i=1; while(i<cum.length-1 && cum[i]<s) i++;
@@ -19007,7 +19051,7 @@ document.addEventListener('DOMContentLoaded', mobileSetup);
 // ═══ ANDROID APP: version stamp and self-update ═══
 // The same page runs on claude.ai and inside the Android app (window.AtlasApp). In the app it checks the
 // update server on start (and from the menu), downloads a newer game file and offers to restart into it.
-const ATLAS_BUILD = 209;
+const ATLAS_BUILD = 210;
 // ── PC / Mac app: the game's own website (GitHub Pages) installs as a desktop app from Chrome or Edge ──
 const IS_WEBAPP = /\.github\.io$/i.test(location.hostname);
 const IS_INSTALLED = (()=>{ try{ return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches; }catch(e){ return false; } })();
