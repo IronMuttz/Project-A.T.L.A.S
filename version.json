@@ -1,7 +1,7 @@
 {
-  "version": 220,
+  "version": 221,
   "file": "index.html",
   "minApp": 1,
   "apk": "https://github.com/IronMuttz/Project-A.T.L.A.S/raw/main/ATLAS.apk",
-  "notes": "v220: Send gifts. Select any country (or open its Foreign card, or tap GIFT on phones) and choose 🎁 Send a Gift. You can give individual military units (troops, artillery, armour, fighters, bombers, submarines, carriers), strategic resources from your stockpiles, goods, and even nuclear weapons. The window shows what it's worth and how much their relations with you will rise; the bigger the gift for their economy, the more they value it. Warnings show the side effects. Arming a country makes its enemies resent you, and arming one under a UN arms embargo breaks it (+15 infamy). Giving nukes to a non-nuclear state is proliferation: the world recoils (−10 relations, +25 infamy, sanctions likely) and the country becomes a nuclear power. AI countries keep the units you give them."
+  "notes": "v221: Countries now put the loans you give them to work. A loan goes into the borrower's development budget, and they invest it week by week according to what they need most. The army comes first if they're under threat, farms if they can't feed themselves, schools and clinics if there's unrest; otherwise it goes into factories and mines, roads, rail and power, and ports and export trade. How much reaches the projects depends on their ability: governance, stability and wealth (about 70–98%; the rest is lost to waste). The money grows their GDP, which helps them repay you. Finance shows what each borrower built with your loan, and the selected country's panel shows its plan and efficiency. Aid works the same way."
 }

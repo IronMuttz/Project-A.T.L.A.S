@@ -11416,7 +11416,8 @@ function econGrowth(c){
   if(isP && c.fiscal){ const bal = fiscalBalancePct(c);    // % of GDP; negative = deficit
     parts.budget = Math.max(-0.01, Math.min(0.008, -bal*0.0012)); } else parts.budget = 0;
   parts.bloc = (typeof COALITIONS!=='undefined' && G.coalitions) ? blocGrowth(c) : 0;
-  let g = parts.base + parts.industry + parts.investment + parts.debt + parts.budget + parts.bloc;
+  parts.trade = (c.tradeDev||0)*0.03;                      // ports & export terminals built with development money (up to +0.6%/yr)
+  let g = parts.base + parts.industry + parts.investment + parts.debt + parts.budget + parts.bloc + parts.trade;
   if(isP){ const pm=getMultipliers(c); if(g>0) g *= pm.gdpGrowth||1; }
   if(c.wars?.size) { parts.war = -Math.abs(g)*0.4; g += parts.war; }
   if(isSanctioned(c)){ parts.sanctions = -(totalSanctioned(c) ? TOTAL_SANCTION.gdpDragPerYr : SANCTION.gdpDragPerYr); g += parts.sanctions; }
@@ -11603,8 +11604,9 @@ function renderNation(){
     </div>`:''}
     ${!isP ? renderFiscalStrip(c) : ''}
     ${!isP && ((c.aidFund||0)>0.01 || c.aidSpentLog) ? `<div style="background:var(--bg3);border:1px solid var(--border2);border-radius:4px;padding:6px 10px;margin-bottom:8px;font-size:12.5px;color:var(--text2);">
-      🏗️ <b style="color:#e8fbff;">Development budget</b>${c.devOwn?'':' (foreign aid)'}${(c.aidFund||0)>0.01?` · ${fmtShort(c.aidFund)} still to spend (next on <b>${({military:'military',food:'farms',welfare:'welfare',industry:'industry'})[aidPriority(c)]}</b>)`:''}
-      ${c.aidSpentLog?`<div style="color:var(--text3);margin-top:2px;">Spent so far: ${Object.entries(c.aidSpentLog).map(([k,v])=>`${({military:'🪖 military',food:'🌾 farms',welfare:'🏥 welfare',industry:'🏭 industry'})[k]} ${fmtShort(v)}`).join(' · ')}</div>`:''}</div>` : ''}
+      🏗️ <b style="color:#e8fbff;">Development budget</b>${c.devOwn?'':' (foreign aid & loans)'}${(c.aidFund||0)>0.01?` · ${fmtShort(c.aidFund)} still to spend`:''} · efficiency <b style="color:${devEfficiency(c)>=0.7?'var(--green)':devEfficiency(c)>=0.5?'var(--gold)':'var(--red2)'}">${Math.round((0.4+0.6*devEfficiency(c))*100)}%</b>
+      ${(c.aidFund||0)>0.01?`<div style="color:var(--text3);margin-top:2px;">Plan: ${Object.entries(devPlan(c)).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${DEV_KINDS[k].ico} ${DEV_KINDS[k].name} ${Math.round(v*100)}%`).join(' · ')}</div>`:''}
+      ${c.aidSpentLog?`<div style="color:var(--text3);margin-top:2px;">Spent so far: ${Object.entries(c.aidSpentLog).filter(([k])=>DEV_KINDS[k]).map(([k,v])=>`${DEV_KINDS[k].ico} ${DEV_KINDS[k].name} ${fmtShort(v)}`).join(' · ')}${(c.devLost||0)>0.01?` · <span style="color:var(--red2)">lost to waste ${fmtShort(c.devLost)}</span>`:''}</div>`:''}</div>` : ''}
     ${isP?`
     ${(()=>{
       const active = c.disasters||[];
@@ -17121,57 +17123,97 @@ function aiTreasuryManage(c){
   const spare = c.treasury - buffer*6;                       // big cash piles are moved into the sovereign fund over time
   if(spare > 0.05){ ensureStateBank(c); const sf=spare*0.02; c.treasury-=sf; c.stateBank.balance+=sf; c.stateBank.totalDeposited+=sf; }
 }
-function aidPriority(c){
-  const threat = c.wars?.size>0 || CLIST.some(o=>o!==c && !o.annexedBy && (c.rels[o.id]??50)<25 && (o.mil_strength||0) > (c.mil_strength||0)*1.3 && RT.nbrs?.[c.id]?.has(o.id));
-  if(threat) return 'military';
-  const farming = Object.keys(FOOD_ITEMS).reduce((s,k)=>s+Math.min(1,foodBaseline(c,k)),0)/Object.keys(FOOD_ITEMS).length;
-  if(farming < 0.6 && (c.aidFood||0) < c.pop*0.05) return 'food';
-  if((c.happiness??50) < 45 || (c.stability??50) < 45) return 'welfare';
-  return 'industry';
+// How well a government turns money into results: governance (2010 effectiveness score), stability, wealth.
+// The rest is lost to overruns, waste and corruption. Efficient states also absorb more money each year.
+function devEfficiency(c){
+  const ge=FISCAL_2010[c.abbr]?.ge ?? 0;
+  const e=0.55 + ge*0.12 + ((c.stability??50)-50)/250 + Math.log10(1+gdppc(c))*0.06 - (c.wars?.size?0.08:0) - (c.revolution?0.2:0);
+  return Math.max(0.3, Math.min(0.97, e));
 }
-// Absorption: a country can only put so much money to work. Builders, engineers, land and permits run out, so aid
-// is spent at most at ~15% of the economy a year; the rest waits in the development fund.
+const DEV_KINDS = {
+  military:  { ico:'🪖', name:'military',            w:0.3 },
+  food:      { ico:'🌾', name:'farms',               w:0.8 },
+  welfare:   { ico:'🏥', name:'schools & clinics',   w:0.5 },
+  industry:  { ico:'🏭', name:'factories & mines',   w:1.0 },
+  transport: { ico:'🛣️', name:'roads, rail & power', w:1.0 },
+  trade:     { ico:'⚓', name:'ports & export trade', w:1.1 },
+};
+// Where the money goes: what the country needs most first, the rest into what grows the economy
+function devPlan(c){
+  const W={};
+  const threat = c.wars?.size>0 || CLIST.some(o=>o!==c && !o.annexedBy && (c.rels[o.id]??50)<25 && (o.mil_strength||0) > (c.mil_strength||0)*1.3 && RT.nbrs?.[c.id]?.has(o.id));
+  if(threat) W.military = c.wars?.size ? 0.6 : 0.35;
+  const farming = Object.keys(FOOD_ITEMS).reduce((s,k)=>s+Math.min(1,foodBaseline(c,k)),0)/Object.keys(FOOD_ITEMS).length;
+  if(farming < 0.6 && (c.aidFood||0) < c.pop*0.05) W.food = 0.35*(0.6-farming)/0.6+0.1;
+  const unrest = Math.max(0, 45-(c.happiness??50)) + Math.max(0, 45-(c.stability??50));
+  if(unrest>0) W.welfare = Math.min(0.4, 0.1+unrest/100);
+  const facs=[...INDUS_KEYS].reduce((s,k)=>s+(c.gd_fac?.[k]||0),0), facGap=Math.max(0, c.gdp/40 - facs);   // few factories for its size
+  W.industry = 0.3 + Math.min(0.3, facGap*0.02);
+  const infra=idxInfra(c); W.transport = 0.18 + Math.max(0, (55-infra)/150);
+  W.trade = 0.1 + (c.isLandlocked?0:0.06);
+  const tot=Object.values(W).reduce((s,v)=>s+v,0); Object.keys(W).forEach(k=>W[k]/=tot);
+  return W;
+}
+function aidPriority(c){ const W=devPlan(c); return Object.keys(W).sort((a,b)=>W[b]-W[a])[0]; }
+// Absorption: a country can only put so much money to work. Builders, engineers, land and permits run out, so
+// money is spent at ~15% of the economy a year (more for well-run states); the rest waits in the development fund.
 const AID_ABSORB_YR = 0.15;
 function spendAid(c){
-  const absorb = Math.max(0.0005, c.gdp*AID_ABSORB_YR/52);        // one week's worth of capacity
+  const eff=devEfficiency(c);
+  const absorb = Math.max(0.0005, c.gdp*AID_ABSORB_YR*(0.5+eff)/52);     // one week's worth of capacity
   const budget = Math.min(c.aidFund, c.aidFund*0.35, absorb); if(!(budget>0.0002)) return;
   c.aidFund -= budget; if(c.aidFund<0.005) c.aidFund=0;
-  const kind = aidPriority(c), did=[];
-  if(kind==='military'){
-    const buy=(k,share,perUnit)=>{ const n=Math.floor(budget*share/perUnit); if(n<=0) return; c.mil_units[k]=(c.mil_units[k]||0)+n;
-      if(c.fiscal?.milStart) c.fiscal.milStart[k]=(c.fiscal.milStart[k]||0)+n;      // part of the standing force from now on
-      did.push(`${fmtNum(n)} ${MILITARY_UNITS[k]?.name.toLowerCase()||k}`); };
-    // A balanced force, not just bodies: troops add little strength, so most money goes to equipment
-    buy('ground_troops',0.12,0.00002); buy('artillery',0.18,0.003); buy('mechanized_vehicles',0.30,0.003); buy('fighters',0.28,0.08); buy('bombers',0.12,0.15);
-    calcMilStrength(c);
-  } else if(kind==='food'){
-    const items=Object.keys(FOOD_ITEMS).sort((a,b)=>foodBaseline(c,a)-foodBaseline(c,b)).slice(0,3);
-    const farms=Math.max(1,Math.floor(budget/0.25));
-    items.forEach((k,i)=>{ const n=Math.max(1,Math.round(farms/items.length)); c.gd_fac[k]=(c.gd_fac[k]||0)+n; });
-    c.aidFood=(c.aidFood||0)+budget; c.aidHappy=Math.min(15,(c.aidHappy||0)+Math.min(6,budget/Math.max(1,c.gdp)*400));
-    did.push(`${farms} farm${farms>1?'s':''}`);
-  } else if(kind==='welfare'){
-    const g=Math.min(8, budget/Math.max(1,c.gdp)*600);
-    c.aidHappy=Math.min(15,(c.aidHappy||0)+g); c.stability=Math.min(100,(c.stability||50)+g*0.7);
-    did.push(`schools, clinics and services (+${Math.round(g)} happiness)`);
-  } else {
-    // ~$0.8B per factory, only into goods the world is short of; the rest goes to roads, power and ports
-    let facs=0; const want=Math.min(6, Math.floor(budget/0.8 + Math.random()));
-    for(let i=0;i<want;i++){ const k=aiPickGood(c); if(!k) break; aiBuildGood(c,k); facs++; }
-    const nks=Object.keys(NR).filter(k=>(c.nrDep[k]||0)>=2 && (c.nr_fac[k]||0) < depositCap(c,k));
-    if(budget>=1 && nks.length){ const k=nks[Math.floor(Math.random()*nks.length)]; c.nr_fac[k]=(c.nr_fac[k]||0)+1; did.push(`a new ${NR[k].name.toLowerCase()} site`); }
-    if(facs) did.unshift(`${facs} factor${facs>1?'ies':'y'}`);
-    if(!did.length) did.push('roads, power and ports');
-  }
-  c.treasury -= budget;                         // the money is actually spent
-  publicInvest(c, budget, kind==='industry'?1:kind==='food'?0.8:kind==='welfare'?0.4:0.3);
+  const useful = budget*(0.4+0.6*eff), W=devPlan(c), did=[], spent={};     // well-run states waste little; weak ones lose up to ~40%
+  // the two or three biggest needs this week
+  const kinds=Object.keys(W).sort((a,b)=>W[b]-W[a]).filter((k,i)=>i<2 || W[k]>0.18);
+  const tw=kinds.reduce((s,k)=>s+W[k],0);
+  kinds.forEach(kind=>{
+    const m = useful*W[kind]/tw; if(!(m>0.0001)) return; spent[kind]=m;
+    if(kind==='military'){
+      const buy=(k,share,perUnit)=>{ const n=Math.floor(m*share/perUnit); if(n<=0) return; c.mil_units[k]=(c.mil_units[k]||0)+n;
+        if(c.fiscal?.milStart) c.fiscal.milStart[k]=(c.fiscal.milStart[k]||0)+n;      // part of the standing force from now on
+        did.push(`${fmtNum(n)} ${MILITARY_UNITS[k]?.name.toLowerCase()||k}`); };
+      buy('ground_troops',0.12,0.00002); buy('artillery',0.18,0.003); buy('mechanized_vehicles',0.30,0.003); buy('fighters',0.28,0.08); buy('bombers',0.12,0.15);
+      calcMilStrength(c);
+    } else if(kind==='food'){
+      const items=Object.keys(FOOD_ITEMS).sort((a,b)=>foodBaseline(c,a)-foodBaseline(c,b)).slice(0,3);
+      const farms=Math.max(1,Math.floor(m/0.25));
+      items.forEach(k=>{ const n=Math.max(1,Math.round(farms/items.length)); c.gd_fac[k]=(c.gd_fac[k]||0)+n; });
+      c.aidFood=(c.aidFood||0)+m; c.aidHappy=Math.min(15,(c.aidHappy||0)+Math.min(6,m/Math.max(1,c.gdp)*400));
+      did.push(`${farms} farm${farms>1?'s':''}`);
+    } else if(kind==='welfare'){
+      const g=Math.min(8, m/Math.max(1,c.gdp)*600);
+      c.aidHappy=Math.min(15,(c.aidHappy||0)+g); c.stability=Math.min(100,(c.stability||50)+g*0.7);
+      did.push(`schools, clinics and services (+${Math.max(1,Math.round(g))} happiness)`);
+    } else if(kind==='industry'){
+      // ~$0.8B per factory, only into goods the world is short of; deposits get new mines
+      c._facCredit=(c._facCredit||0)+m; let facs=0;
+      while(c._facCredit>=0.8 && facs<6){ const k=aiPickGood(c); if(!k) break; aiBuildGood(c,k); c._facCredit-=0.8; facs++; }
+      const nks=Object.keys(NR).filter(k=>(c.nrDep[k]||0)>=2 && (c.nr_fac[k]||0) < depositCap(c,k));
+      if(c._facCredit>=0.6 && nks.length){ const k=nks[Math.floor(Math.random()*nks.length)]; c.nr_fac[k]=(c.nr_fac[k]||0)+1; c._facCredit-=0.6; did.push(`a new ${NR[k].name.toLowerCase()} mine`); }
+      if(facs) did.unshift(`${facs} factor${facs>1?'ies':'y'}`);
+      else if(c._facCredit>=0.8){ c._facCredit=0; did.push('upgrades to existing plants'); }     // nothing the world is short of: modernise what it has
+      else if(!did.some(x=>/mine/.test(x))) did.push('factory construction under way');
+    } else if(kind==='transport'){
+      c.infraLegacy=Math.min(30,(c.infraLegacy||0)+m/Math.max(1,c.gdp)*300); did.push('roads, railways and power lines');
+    } else if(kind==='trade'){
+      c.infraLegacy=Math.min(30,(c.infraLegacy||0)+m/Math.max(1,c.gdp)*120); c.tradeDev=Math.min(0.2,(c.tradeDev||0)+m/Math.max(1,c.gdp)*0.8);
+      did.push(c.isLandlocked?'export logistics and trade links':'ports and export terminals');
+    }
+    publicInvest(c, m, DEV_KINDS[kind].w);
+  });
+  c.treasury -= budget;                         // the money is actually spent (the lost share too)
+  const lost=budget-useful; c.devLost=(c.devLost||0)+lost;
   // Tell the player what their own money bought (at most once a month per country)
-  const fromP = Math.min(budget, c.aidFromPlayer||0);
-  if(fromP>0){ c.aidFromPlayer-=fromP; c._aidReport=(c._aidReport||{spent:0,items:[],kind}); c._aidReport.spent+=fromP; c._aidReport.items.push(...did); c._aidReport.kind=kind;
+  const fromP = Math.min(budget, (c.aidFromPlayer||0)+(c.loanFromPlayer||0));
+  if(fromP>0){
+    const fromLoan=Math.min(fromP, c.loanFromPlayer||0); c.loanFromPlayer=Math.max(0,(c.loanFromPlayer||0)-fromLoan); c.aidFromPlayer=Math.max(0,(c.aidFromPlayer||0)-(fromP-fromLoan));
+    if(fromLoan>0){ c.loanUse=c.loanUse||{}; Object.entries(spent).forEach(([k,v])=>{ c.loanUse[k]=(c.loanUse[k]||0)+v*fromLoan/budget; }); c.loanUse._lost=(c.loanUse._lost||0)+lost*fromLoan/budget; }
+    c._aidReport=(c._aidReport||{spent:0,items:[],loan:0}); c._aidReport.spent+=fromP; c._aidReport.loan+=fromLoan; c._aidReport.items.push(...did);
     if(G.totalDays-(c._aidReportDay??-99)>=30){ const r=c._aidReport; c._aidReportDay=G.totalDays; c._aidReport=null;
-      const label={military:'its armed forces',food:'agriculture',welfare:'public welfare',industry:'industry'}[r.kind];
-      addEv('i','🎁 Your Aid at Work',`${c.name} put ${fmtShort(r.spent)} of your aid into ${label}: ${[...new Set(r.items)].slice(0,4).join(', ')}.`); } }
-  (c.aidSpentLog=c.aidSpentLog||{}); c.aidSpentLog[kind]=(c.aidSpentLog[kind]||0)+budget;
+      const what=r.loan>=r.spent*0.5?'your loan':'your aid';
+      addEv('i',`${r.loan>=r.spent*0.5?'🏦':'🎁'} ${what==='your loan'?'Your Loan':'Your Aid'} at Work`,`${c.name} put ${fmtShort(r.spent)} of ${what} to work: ${[...new Set(r.items)].slice(0,5).join(', ')}. ${Math.round((0.4+0.6*eff)*100)}% of it reached the projects (governance and stability decide how much).`); } }
+  (c.aidSpentLog=c.aidSpentLog||{}); Object.entries(spent).forEach(([k,v])=>{ c.aidSpentLog[k]=(c.aidSpentLog[k]||0)+v; });
 }
 function giveAidTo(donor, rec, amount, mult){
   if(donor===G.player) markContact(rec);
@@ -20558,7 +20600,7 @@ document.addEventListener('DOMContentLoaded', mobileSetup);
 // ═══ ANDROID APP: version stamp and self-update ═══
 // The same page runs on claude.ai and inside the Android app (window.AtlasApp). In the app it checks the
 // update server on start (and from the menu), downloads a newer game file and offers to restart into it.
-const ATLAS_BUILD = 220;
+const ATLAS_BUILD = 221;
 // ── PC / Mac app: the game's own website (GitHub Pages) installs as a desktop app from Chrome or Edge ──
 const IS_WEBAPP = /\.github\.io$/i.test(location.hostname);
 const IS_INSTALLED = (()=>{ try{ return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches; }catch(e){ return false; } })();
@@ -21720,6 +21762,7 @@ function givePlayerLoan(countryId, amount, rate, days){
   G.playerLoans.push(loan);
   p.treasury -= amount;
   c.treasury += amount;
+  c.aidFund=(c.aidFund||0)+amount; c.loanFromPlayer=(c.loanFromPlayer||0)+amount;   // they put it to work: factories, roads, ports, welfare, army
   // Lending earns real goodwill: the bigger the loan for the borrower's economy (and the kinder the rate), the more
   const gain = loanRelGain(c, amount, rate);
   c.rels[p.id] = Math.min(100,(c.rels[p.id]??50)+gain);
@@ -22278,6 +22321,9 @@ function renderFinance(){
           ? `<span class="eab" style="font-size:11px;opacity:.55;cursor:default;" title="Once every ${ROLLOVER_CD} days">🔁 ${w}d</span>`
           : `<button class="eab gold" style="font-size:11px;padding:2px 7px;" title="Give them another year on ${fmtShort(loanOutstanding(l))}: more interest for you, better relations" onclick="rolloverLoan('${l.id}')">🔁 Rollover +1yr</button>`; })()}
       </div>
+      ${(()=>{ const c=CTRY[l.borrowerId], U=c?.loanUse; if(!c) return ''; const wait=(c.aidFund||0)>0.01 && (c.loanFromPlayer||0)>0.01;
+        const parts=U?Object.entries(U).filter(([k,v])=>DEV_KINDS[k]&&v>0.001).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${DEV_KINDS[k].ico} ${fmtShort(v)}`):[];
+        return (parts.length||wait)?`<div style="font-size:11px;color:var(--text3);margin:-1px 0 5px">🏗️ ${parts.length?`Put to work: ${parts.join(' · ')}`:''}${U?._lost>0.001?` · <span style="color:var(--red2)">${fmtShort(U._lost)} wasted</span>`:''}${wait?`${parts.length?' · ':''}${fmtShort(c.loanFromPlayer)} still to invest`:''} · efficiency ${Math.round((0.4+0.6*devEfficiency(c))*100)}%</div>`:''; })()}
       ${(l.defaults||0)>=SEIZE_AFTER ? `<div style="display:flex;justify-content:flex-end;margin:-2px 0 5px;">
         <button class="eab danger" style="font-size:11px;padding:2px 7px;" title="Call in the whole debt (${fmtShort(l.dailyPayment*l.daysLeft+(l.missed||0))}) and take cash, stockpiles and factories to cover it. Relations −40, infamy +3." onclick="seizeAssets('${l.id}')">⚖️ Seize assets · ${fmtShort(l.dailyPayment*l.daysLeft+(l.missed||0))}</button></div>` : ''}
       <div style="height:3px;background:var(--border);border-radius:2px;overflow:hidden;">
