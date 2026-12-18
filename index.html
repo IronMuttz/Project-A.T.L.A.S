@@ -3147,8 +3147,9 @@ function getPowerEfficiencyMult(p){
   // Energy ministry adds flat % efficiency bonus on top of physical generation ratio
   const mb = getMinistryBonuses(p);
   const ministryBonus = (mb.powerEfficiency||0) / 100;
-  if(needed === 0) return Math.min(1, 1 + ministryBonus);
-  return Math.min(1, generated / needed + ministryBonus);
+  const cyber = (p.gridCyberUntil||0)>G.totalDays ? 0.7 : 1;          // a hacked grid
+  if(needed === 0) return Math.min(1, 1 + ministryBonus)*cyber;
+  return Math.min(1, generated / needed + ministryBonus)*cyber;
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -5732,7 +5733,7 @@ function computeBudgetFresh(p){
     intelAgents:  isP ? embedCostDaily(p) : 0,             // embedded spies abroad
     ambassadors:  isP ? ambassadorCostDaily(p) : 0,        // ambassadors posted abroad
     milFactories: isP ? (p.mil_fac||0)*MIL_FAC_UPKEEP : 0,    // military production lines
-    nuclear:      nukeUpkeepDaily(p),
+    nuclear:      nukeUpkeepDaily(p) + abmUpkeepDaily(p),
     sportsEvents: isP ? sportPrepDaily(p) : 0,              // venues being built for events you won                       // warheads built since 2010
     wars:         warCount * p.gdp * R.warPctGDP / 100 / 365,
     disasters:    (p.disasters||[]).reduce((s,d)=>s+(R.disasterPctGDP[d.severity]||0),0) * p.gdp / 100 / 365,
@@ -7461,7 +7462,7 @@ function startGame(){
   document.getElementById('game').style.display='flex';
 
   aliasWSahara(); // Western Sahara → Morocco
-  seedNuclear();
+  seedNuclear(); seedABM();
   CLIST.forEach(c=>{ c.gdp0=c.gdp; ensureTourism(c); });
   // Initialize ministry and power system for player
   ensureMinistries(p);
@@ -8690,7 +8691,7 @@ const LABEL_SHORT = { GBR:'Britain', USA:'USA', ARE:'UAE', CAF:'C.A.R.', COD:'DR
 // redrawn sharp as soon as the view settles.
 const OVL={ war:null, k:1, tx:0, ty:0, sig:'', built:false, pk:0, ptx:0, pty:0, moveT:0 };
 function ovlSig(p){ let h=0; for(const w of G.wars) h=(h*31+w.a*1009+w.b)|0;
-  return `${G._rtV||0}|${G._lblV||0}|${G.wars.length}|${h}|${p.wars.size}|${p.allies.size}|${G.selectedCid}|${G.mapStyle}|${G.terrain?1:0}|${G._labelOrder?.length||0}|${THEME.acc}|${G._projV||0}`; }
+  return `${G._rtV||0}|${G._lblV||0}|${G._frontV||0}|${G.wars.length}|${h}|${p.wars.size}|${p.allies.size}|${G.selectedCid}|${G.mapStyle}|${G.terrain?1:0}|${G._labelOrder?.length||0}|${THEME.acc}|${G._projV||0}`; }
 // Phones: the layer is its own canvas under the map animation, moved by the compositor (no copy per frame).
 // Computers: it's copied onto the map each frame, which is cheapest when the browser draws without a GPU.
 function ovlUseDom(){ return !!(_animMob && _animMob.v); }
@@ -8713,7 +8714,7 @@ function ovlBuild(cv, toCP, k, tx, ty, W, H, p, ts){
   const sx=bw/W, sy=bh/H;
   const x=c.getContext('2d'); x.setTransform(1,0,0,1,0,0); x.clearRect(0,0,c.width,c.height);
   G._dsx=sx; G._dsy=sy;
-  try{ [drawWarWeb, drawMapLabels].forEach(fn=>{ x.setTransform(sx,0,0,sy,0,0); x.globalAlpha=1; try{ fn(x, toCP, k, W, H, p, ts); }catch(e){} }); }
+  try{ [drawFrontLines, drawWarWeb, drawMapLabels].forEach(fn=>{ x.setTransform(sx,0,0,sy,0,0); x.globalAlpha=1; try{ fn(x, toCP, k, W, H, p, ts); }catch(e){} }); }
   finally{ G._dsx=G._dsy=null; }
   OVL.bw=bw; OVL.bh=bh;
   OVL.k=k; OVL.tx=tx; OVL.ty=ty; OVL.sig=ovlSig(p); OVL.built=true; OVL.cw=cv.clientWidth; OVL.ch=cv.clientHeight;
@@ -8987,9 +8988,9 @@ function animFrame(ts){
       // ease: slow off the pad (boost), fast midcourse, accelerating dive
       const prog=x=>{ x=Math.max(0,Math.min(1,x)); return x<0.2 ? 0.08*(x/0.2)*(x/0.2) : 0.08 + 0.92*Math.pow((x-0.2)/0.8, 1.25); };   // slow boost off the pad, then an accelerating dive
       const P=t=>{ const u=1-t; return [u*u*A[0]+2*u*t*C[0]+t*t*B[0], u*u*A[1]+2*u*t*C[1]+t*t*B[1]]; };
-      const tf=Math.min(1, e/FL), t=prog(tf);
+      const tf0=Math.min(1, e/FL), tf=a.icpt?Math.min(tf0,a.icpt):tf0, t=prog(tf), ic=!!a.icpt && tf0>=a.icpt;   // ic: shot down
       const wob=n=>Math.sin(e*9+n+a.seed)*0.6;                                   // slight turbulence in the smoke
-      if(tf<1){
+      if(tf<1 && !ic){
         // the rest of its path: a faint plotted track
         ctx.beginPath(); for(let i=0;i<=16;i++){ const q=P(t+(1-t)*i/16); i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]); }
         ctx.setLineDash([2,5]); ctx.strokeStyle='rgba(255,110,90,.38)'; ctx.lineWidth=1; ctx.stroke(); ctx.setLineDash([]);
@@ -9011,7 +9012,15 @@ function animFrame(ts){
         ctx.beginPath(); ctx.arc(A[0],A[1],pr,0,Math.PI*2); ctx.fillStyle=g; ctx.fill(); }
       // Smoke trail: thick and bright behind the missile, thinning and greying with age; lingers after impact.
       // Drawn as a few bands of one stroke each (not a stroke per segment), with less detail when many fly at once.
-      const N=busy>4 ? 18 : busy>2 ? 28 : 44, BANDS=busy>2 ? 6 : 9, fade = e>FL ? Math.max(0,1-(e-FL)/6) : 1;
+      const endE=a.icpt?a.icpt*FL:FL, N=busy>4 ? 18 : busy>2 ? 28 : 44, BANDS=busy>2 ? 6 : 9, fade = e>endE ? Math.max(0,1-(e-endE)/(a.icpt?3:6)) : 1;
+      if(a.icpt && tf0>a.icpt-0.3){                         // the interceptor climbs from the defender to meet it
+        const D0=G.proj(a.dfrom||a.to), D=D0?toCP(D0[0],D0[1]):B, I=P(prog(a.icpt)), fr=Math.min(1,(tf0-(a.icpt-0.3))/0.3);
+        const Cq=[(D[0]+I[0])/2+(I[0]-D[0])*0.1, Math.min(D[1],I[1])-Math.abs(I[0]-D[0])*0.25-12*sz], Q=u=>{ const v=1-u; return [v*v*D[0]+2*v*u*Cq[0]+u*u*I[0], v*v*D[1]+2*v*u*Cq[1]+u*u*I[1]]; };
+        const ia=ic?Math.max(0,1-(e-a.icpt*FL)/2):1;
+        if(ia>0.01){ ctx.beginPath(); for(let i=0;i<=14;i++){ const q=Q(fr*i/14); i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]); }
+          ctx.strokeStyle=`rgba(225,240,255,${0.75*ia})`; ctx.lineWidth=1.3*sz; ctx.lineCap='round'; ctx.stroke();
+          if(!ic){ const h=Q(fr); ctx.beginPath(); ctx.arc(h[0],h[1],1.6*sz,0,Math.PI*2); ctx.fillStyle='rgba(210,240,255,.98)'; ctx.fill(); } }
+      }
       if(fade>0.01 && t>0){
         const pts=[]; for(let i=0;i<=N;i++){ const ti=t*i/N, age=t-ti, q=P(ti); pts.push([q[0]+wob(i)*age*4, q[1]+wob(i+3)*age*4, age]); }
         ctx.lineCap='round'; ctx.lineJoin='round';
@@ -9024,6 +9033,18 @@ function animFrame(ts){
         ctx.lineJoin='miter';
       }
       // Missile body + exhaust while in flight
+      if(ic){                                                // mid-air kill: a bright burst, a ring and falling debris, no impact
+        const I=P(t), ie=e-a.icpt*FL;
+        if(ie<0.7){ const r=(5+ie*55)*sz, al=1-ie/0.7, g=ctx.createRadialGradient(I[0],I[1],0,I[0],I[1],r);
+          g.addColorStop(0,`rgba(255,255,255,${al})`); g.addColorStop(0.4,`rgba(255,220,150,${al*0.7})`); g.addColorStop(1,'rgba(255,160,80,0)');
+          ctx.beginPath(); ctx.arc(I[0],I[1],r,0,Math.PI*2); ctx.fillStyle=g; ctx.fill(); }
+        if(ie<1.6){ ctx.beginPath(); ctx.arc(I[0],I[1],(6+ie*30)*sz,0,Math.PI*2); ctx.strokeStyle=`rgba(200,235,255,${0.7*(1-ie/1.6)})`; ctx.lineWidth=1.2; ctx.stroke(); }
+        if(ie<2.6){ const al=0.9*(1-ie/2.6); ctx.fillStyle=`rgba(255,190,120,${al})`;
+          for(let i=0;i<9;i++){ const ang=a.seed+i*0.7, sp=(10+((a.seed*7+i*13)%9))*sz; ctx.fillRect(I[0]+Math.cos(ang)*sp*ie, I[1]+Math.sin(ang)*sp*ie*0.6+ie*ie*9*sz, 1.6*sz, 1.6*sz); } }
+        if(busy<=8 && ie<2.4){ ctx.font=`600 ${Math.round(Math.min(12,8+sz*1.2))}px "IBM Plex Mono", "IBM Plex Sans Condensed", monospace`; ctx.textAlign='left'; ctx.textBaseline='middle';
+          ctx.fillStyle=`rgba(170,230,255,${1-ie/2.4})`; outlineText(ctx,'INTERCEPTED',I[0]+10*sz,I[1]-8*sz,2.5); }
+        return e<endE+3;
+      }
       if(tf<1){
         const H=P(t), H2=P(Math.min(1,t+0.01)), ang=Math.atan2(H2[1]-H[1],H2[0]-H[0]);
         const boost=tf<0.35, flick=0.7+Math.random()*0.6;
@@ -10337,7 +10358,7 @@ function* processDayTickGen(){
   tickFX(p);
   if(p.intel) tickEmbeds(p);
   tickMissions(p);
-  tickAmbassadors(p); tickHousing(p);
+  tickAmbassadors(p); tickHousing(p); tickReparations();
   tickMilParts(p);
   tickAtomic(p); tickFallout(p);
   tickNeglect(p);
@@ -10515,6 +10536,7 @@ function aiDay(c){
     // AI keeps its real 2010 force size (reduced by war exhaustion) instead of drifting to a formula ceiling
     let ceil = c.fiscal?.milStart ? Math.round((c.fiscal.milStart[k]||0) * exh) : Math.round(exhaustionCeiling * initRatio);
     if(c.freedOn!=null){ const f=Math.min(1,(G.totalDays-c.freedOn)/(365*15)); ceil=Math.max(c.freedUnits?.[k]||0, Math.round(ceil*f)); }   // freed states rebuild over ~15 years
+    if((c.disarmedUntil||0)>G.totalDays) ceil=Math.round(ceil*0.5);                                  // peace terms: disarmed for 5 years
     if(cur < ceil){
       // Regen toward ceiling
       const newVal = Math.min(ceil, Math.round(cur * (1 + regenRate) + 1));
@@ -11093,6 +11115,8 @@ function renderMilitary(){
           ${p.launchCodeHash?'':`<button class="eab gold" onclick="openLaunchPad('create')">🔐 Set launch codes</button>`}
         </div></div>`; })():''}
 
+    ${renderDeterrence(p)}
+
     <div class="sec">⏳ Production Queue (${p.mil_queue.length}) <span style="font-size:11.5px;color:var(--text3);font-family:'IBM Plex Sans Condensed',sans-serif;font-weight:400;">${milLines(p)?`all ${p.mil_queue.length} building at once · ${milLines(p)} factor${milLines(p)===1?'y':'ies'} set the speed`:'build a military factory to start production'}</span></div>
     ${queueHtml}
   `;
@@ -11129,6 +11153,8 @@ function orderUnit(unit, qty){
   const p = G.player;
   qty = Math.max(1, Math.floor(qty||1));
   const u = MILITARY_UNITS[unit]; if(!u) return;
+  if(unit==='nuclear_missile'){ const cap=armsCapFor(p), have=(p.nukes||0)+p.mil_queue.filter(q=>q.unit==='nuclear_missile').length;
+    if(have+qty>cap){ addEv('w','📜 Arms Control',`Your arms control treaties cap your arsenal at ${cap} ICBMs (you have or are building ${have}). Leave a treaty in the Defense tab to build more.`); return; } }
   if(u.naval && p.isLandlocked){ addEv('w','⚠️ Landlocked','Your nation has no coastline for naval units.'); return; }
   if((p.mil_fac||0) < 1){ addEv('w','⚠️ No Factory','Build a Military Factory first.'); return; }
   if(armsEmbargoed(p)){ addEv('w','⚔️ UN Arms Embargo',`You cannot build military units for another ${p.armsEmbargo-G.totalDays} days. Propose a repeal in the UN tab after ${UN_REPEAL_CD} days.`); return; }
@@ -12283,12 +12309,21 @@ function diploCard(p, c, inline=false){
           Your strength: <b style="color:var(--teal)">${fmtNum(p.mil_strength)}</b> &nbsp;|&nbsp;
           Enemy: <b style="color:var(--red2)">${fmtNum(c.mil_strength)}</b> &nbsp;|&nbsp;
           Success rate with full army: <b style="color:var(--gold)">${Math.round(battleOdds(p.mil_strength||0,c)*100)}%</b>
-          <br>Win → annex / vassal / release. Lose → pay 10% of treasury; the war continues.
         </div>
+        ${(()=>{ const f=frontFor(p,c), w=warOf(p,c), st=warStrat(p,w), sc=warScore(p,c);
+          return `<div style="font-size:var(--fs-xs);color:var(--text2);margin-bottom:3px;display:flex;justify-content:space-between;gap:6px"><span>🗺️ ${frontText(f)}</span><span>War score <b style="color:${sc>=0?'var(--green)':'var(--red2)'}">${Math.round(sc)}</b></span></div>
+          <div style="position:relative;height:6px;background:var(--bg4);border-radius:3px;margin-bottom:6px" title="Front line: right = you advancing into ${c.name}">
+            <div style="position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--text3)"></div>
+            <div style="position:absolute;top:0;bottom:0;${f>=0?`left:50%;width:${f/2}%;background:#ffc440`:`right:50%;width:${-f/2}%;background:var(--red2)`};border-radius:3px"></div>
+            <div style="position:absolute;left:${50+FRONT.surrender/2}%;top:-3px;bottom:-3px;width:1px;background:var(--gold)" title="Surrender line"></div></div>
+          <div style="font-size:var(--fs-xs);color:var(--text3);margin-bottom:3px">Strategy</div>
+          <div style="display:flex;gap:3px;flex-wrap:wrap;margin-bottom:4px">${Object.entries(WAR_STRATS).map(([k,S])=>`<button class="eab ${st===k?'gold':''}" style="font-size:var(--fs-xs);padding:2px 6px;${S.needs&&!S.needs(p,c)?'opacity:.45':''}" title="${S.desc}" onclick="setWarStrat(${c.id},'${k}')">${S.ico} ${S.name}</button>`).join('')}</div>
+          <div style="font-size:var(--fs-xs);color:var(--text3);margin-bottom:5px">${WAR_STRATS[st].desc} Win battles to push the front; at ${FRONT.surrender}% they surrender.</div>`; })()}
         <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:5px;">
           <button class="eab primary" onclick="openDeployModal(${c.id})">🪖 Deploy Troops</button>
           <button class="eab gold" onclick="playerProvideAid(${c.id})">🎁 Provide Aid</button>
           <button class="eab success" onclick="playerSueForPeace(${c.id})" title="Free. Chance = their relations with you ÷ 80 (5–95%)">🕊️ Sue for Peace (${Math.round(peaceChance(p,c)*100)}%)</button>
+          <button class="eab gold" onclick="openPeaceTerms(${c.id})" title="Dictate land, reparations, disarmament, regime change or puppet status">📜 Peace Terms</button>
         </div>
 
       </div>`;
@@ -13667,13 +13702,13 @@ function leaderPeaceTick(p){
     const w=(G.wars||[]).find(x=>(x.a===p.id&&x.b===c.id)||(x.a===c.id&&x.b===p.id)), age=G.totalDays-(w?.startDay??G.totalDays);
     if(age<30 || (p._offerSeen?.[c.id]!=null && G.totalDays-p._offerSeen[c.id]<60)) continue;
     const me=Math.max(1,p.mil_strength||0), them=Math.max(1,c.mil_strength||0);
-    if(them < me*0.9 && Math.random() < 0.22*leaderMod(c,'offerPeace')*(c.appr<40?1.4:1)){ offerPeaceToPlayer(c); return; }
-    if(them > me*1.15 && age>=60 && Math.random() < 0.16*leaderMod(c,'offerPeace')){ offerTermsToPlayer(c); return; }
+    if((them < me*0.9 || frontFor(p,c)>=40) && Math.random() < 0.22*leaderMod(c,'offerPeace')*(c.appr<40?1.4:1)*(frontFor(p,c)>=40?1.5:1)){ offerPeaceToPlayer(c); return; }
+    if((them > me*1.15 || frontFor(c,p)>=40) && age>=45 && Math.random() < 0.16*leaderMod(c,'offerPeace')*(frontFor(c,p)>=40?1.6:1)){ offerTermsToPlayer(c); return; }
   }
 }
 function offerTermsToPlayer(c){
   const p=G.player; if(!p.wars.has(c.id)) return;
-  const ask = leaderHas(c,'dove') ? 0 : Math.round(Math.max(PEACE_COST, p.gdp*0.006)*leaderMod(c,'demand')*10)/10;
+  const ask = leaderHas(c,'dove') ? 0 : Math.round(Math.max(PEACE_COST, p.gdp*0.006)*leaderMod(c,'demand')*(1+Math.max(0,frontFor(c,p))/50)*10)/10;   // the more ground they hold, the more they ask
   if(leaderCall(c,'terms',{ amt:ask })) (p._offerSeen=p._offerSeen||{})[c.id]=G.totalDays;
 }
 
@@ -14250,12 +14285,18 @@ function drawWarStrikes(ctx, toCP, k){
   });
 }
 
-function nuclearStrike(att, def, quiet, aim){
+function nuclearStrike(att, def, quiet, aim, retal){
   markAggression(att);
   const impactAt = aim && isFinite(aim[0]) ? aim : [def.lon, def.lat];   // where the player clicked (AI aims at the capital)
   if(!att || !def || (att.nukes||0)<1 || def===att) return false;
   if(att===G.player && att.treasury<ATOMIC.launchCost){ addEv('w','☢️ Launch',`A launch costs ${fmtShort(ATOMIC.launchCost)}.`); return false; }
   att.nukes--; att.treasury-=ATOMIC.launchCost;
+  const icpt = Math.random() < abmChance(def);                      // missile defence meets the warhead on the way down
+  if(att===G.player && !retal){
+    if(att.nukeDoctrine==='nfu'){ att.nukeDoctrine='deter'; att.infamy=(att.infamy||0)+25; CLIST.forEach(c=>{ if(c!==att && !c.annexedBy) relShift(c,att,-20); });
+      addEv('w','🕊️ Pledge Broken','You struck first despite your no-first-use pledge: +25 infamy and −20 relations with everyone.'); }
+    if(att.armsTreaties?.[def.id]) leaveArmsTreaty(def.id,'Your strike broke');
+  }
   // Start the cinematic BEFORE anything else happens, so war declarations by the target's allies
   // (and any other popups triggered by the launch) wait until the animation is over
   if(!(G._ff || document.visibilityState==='hidden')) startCinematic(NUKE_FLIGHT_MS + 5200);   // every launch, whoever fires it
@@ -14264,17 +14305,17 @@ function nuclearStrike(att, def, quiet, aim){
   // friends most of all, the memory lasts for decades, and the UN moves straight to sanctions
   CLIST.forEach(c=>{ if(c!==att && !c.annexedBy){
     const close = c.allies?.has(def.id) || c.pacts?.has(def.id) || (c.rels[def.id]??50)>=70;
-    relShift(c,att,-(close ? ATOMIC.relHit+25 : ATOMIC.relHit));
-    if(c.relBase) c.relBase[att.id]=Math.max(0,(c.relBase[att.id]??50)-(close?30:20));
-    if(c.allies?.has(att.id) && c!==def && Math.random()<0.5){ c.allies.delete(att.id); att.allies.delete(c.id); c.pacts?.delete(att.id); att.pacts?.delete(c.id); }   // half its allies walk away
+    relShift(c,att,-Math.round((close ? ATOMIC.relHit+25 : ATOMIC.relHit)*(retal?0.4:1)));   // a second strike is condemned far less
+    if(c.relBase) c.relBase[att.id]=Math.max(0,(c.relBase[att.id]??50)-(close?30:20)*(retal?0.4:1));
+    if(!retal && c.allies?.has(att.id) && c!==def && Math.random()<0.5){ c.allies.delete(att.id); att.allies.delete(c.id); c.pacts?.delete(att.id); att.pacts?.delete(c.id); }   // half its allies walk away
   } });
-  att.infamy=(att.infamy||0)+ATOMIC.infamy;
-  setTimeout(()=>nuclearSanctions(att), 200);
+  att.infamy=(att.infamy||0)+ATOMIC.infamy*(retal?0.4:1);
+  if(!retal) setTimeout(()=>nuclearSanctions(att), 200);
   if(!att.wars.has(def.id)) declareWar(att,def,true);
   const involvesPlayer = att===G.player || def===G.player;
   const instant = G._ff || document.visibilityState==='hidden';
   if(!instant){
-    (G.nukeAnims=G.nukeAnims||[]).push({ from:[att.lon,att.lat], to:impactAt, t0:performance.now(), seed:Math.random()*1000, big:true });
+    (G.nukeAnims=G.nukeAnims||[]).push({ from:[att.lon,att.lat], to:impactAt, t0:performance.now(), seed:Math.random()*1000, big:true, icpt:icpt?0.8:0, dfrom:[def.lon+0.6,def.lat-0.4] });
     if(G._nukeSalvo){ nukeSound('launch'); nukeBanner(att, def, att===G.player, def===G.player); }   // salvo: the view stays where you're aiming
     else focusNuke(att, def, impactAt);                                   // any launch, AI or player: the camera follows it
     if(att===G.player) addEv('w','☢️ ICBM Away',`Nuclear ICBM launched at ${def.name} (${fmtShort(ATOMIC.launchCost)}). Impact in seconds. Every country's relations with you fell by ${ATOMIC.relHit}.`);
@@ -14293,10 +14334,19 @@ function nuclearStrike(att, def, quiet, aim){
     if(def===G.player) showCrisisPopup('☢️','Nuclear Attack',`${att.name} hit ${ICBM.warheads} of your cities with a nuclear ICBM. About ${dead} dead immediately, and fallout will kill around ${later} more over the next month. GDP −${ICBM.gdpHit*100}%, forces −${ICBM.forcesHit*100}%.${hasNukes(def)?' You can retaliate from the Defense tab.':''}`);
     if(att===G.player) addEv('w','☢️ Impact',`${def.name}: ${ICBM.warheads} cities hit, about ${dead} dead; fallout may kill ${later} more over 30 days.`);
     // Second strike: a nuclear-armed victim usually answers
-    if(def!==G.player && hasNukes(def) && Math.random()<0.7) setTimeout(()=>nuclearStrike(def, att), instant?0:1800);
+    if(def!==G.player && hasNukes(def) && Math.random()<0.7) setTimeout(()=>nuclearStrike(def, att, false, null, true), instant?0:1800);
     if(!quiet) nukeRefreshSoon(true);
   };
-  if(instant) impact(); else setTimeout(impact, NUKE_FLIGHT_MS);
+  const intercepted=()=>{
+    addWorldEv('w','🛡️ ICBM Intercepted',`${def.name}'s missile defence destroyed an ICBM from ${att.name} before it hit.`,'🛡️','☢️');
+    if(def===G.player) addEv('d','🛡️ Intercepted',`Your missile defence shot down ${att.name}'s ICBM. No damage.`);
+    if(att===G.player) addEv('w','🛡️ Intercepted',`${def.name}'s missile defence destroyed your ICBM before impact.`);
+    if(!instant){ nukeSound('impact'); const el=document.getElementById('nb-t'); if(el){ el.textContent='🛡️ INTERCEPTED'; el.removeAttribute('id'); } }
+    if(def!==G.player && hasNukes(def) && Math.random()<0.45) setTimeout(()=>nuclearStrike(def, att, false, null, true), instant?0:1500);
+    if(!quiet) nukeRefreshSoon(false);
+  };
+  launchOnWarning(att, def, retal);
+  if(instant) (icpt?intercepted:impact)(); else setTimeout(icpt?intercepted:impact, icpt?NUKE_FLIGHT_MS*0.8:NUKE_FLIGHT_MS);
   if(!quiet) nukeRefreshSoon(false);
   return true;
 }
@@ -14441,7 +14491,7 @@ function aiNuclear(c){
     addWorldEv('w','☢️ Nuclear Program',`${c.name} is suspected of developing nuclear weapons.`,'☢️','');
     CLIST.forEach(o=>{ if(o!==c && !o.allies.has(c.id)) relShift(o,c,-8); });
   }
-  if(atomicReady(c) && (c.nukes||0)<5 && Math.random()<1/120) c.nukes=(c.nukes||0)+1;   // slow AI build-up
+  if(atomicReady(c) && (c.nukes||0)<5 && Math.random()<1/120 && !((c.nukes||0)>=(G.player?.armsTreaties?.[c.id]?.capThem??Infinity))) c.nukes=(c.nukes||0)+1;   // slow AI build-up
 }
 // Nuclear doctrine (AI): a nuclear power that expects to lose a war may use the bomb.
 // It weighs its odds in the next battle, whether the war now threatens its survival (army broken or
@@ -14461,6 +14511,9 @@ function aiNukeChance(c, enemy, phase){
   let ch = Math.max(0, NUKE_DOCTRINE.holdBelow-hold)*NUKE_DOCTRINE.perGap + (existential ? NUKE_DOCTRINE.existential : 0);
   if((G.wars||[]).some(w=>w.a===c.id && w.b===enemy.id)) ch *= NUKE_DOCTRINE.aggressor;   // a failing invasion is rarely worth the bomb
   if(hasNukes(enemy)) ch *= NUKE_DOCTRINE.mad;                                              // deterred by a second strike
+  if(enemy===G.player && enemy.nukeDoctrine==='low' && hasNukes(enemy)) ch *= 0.35;           // automatic retaliation is a stronger deterrent
+  if(enemy===G.player && enemy.armsTreaties?.[c.id]) ch *= 0.3;                               // treaty partners rarely strike each other
+  ch *= 1 - abmChance(enemy)*0.5;                                                              // missile defence makes a strike less certain
   if(phase==='pre') ch *= NUKE_DOCTRINE.pre;
   return Math.min(NUKE_DOCTRINE.max, ch);
 }
@@ -15342,7 +15395,7 @@ function renderBudgetSection(p){
     [`🎩 Ambassadors (${Object.keys(p.ambassadors||{}).length})`, E.ambassadors, 'var(--gold)', 1],
     [`🏭 Military Factories (${p.mil_fac||0})`, E.milFactories, 'var(--red2)', 1],
     [`🏟️ Sporting Event Preparations`, E.sportsEvents, 'var(--gold)', 1],
-    [`☢️ ICBM Upkeep (${Math.max(0,(p.nukes||0)-(p.nukes0||0))} built)`, E.nuclear, 'var(--red2)', 1],
+    [`☢️ ICBM & Missile Defence Upkeep (${Math.max(0,(p.nukes||0)-(p.nukes0||0))} ICBMs built, ${p.abm||0} batteries)`, E.nuclear, 'var(--red2)', 1],
     ['👔 Minister Salaries',                                        E.salaries,    'var(--gold)', 1],
     [`⚔️ War Operations (${n.warCount})`,                           E.wars,        'var(--red2)', 1],
     [`🌍 Disaster Relief (${n.disasters})`,                         E.disasters,   'var(--red2)', 1],
@@ -16377,7 +16430,7 @@ function unitsStrength(u, c){ c=c===undefined?G.player:c; return COMBAT_UNITS.co
 // Equal = 50% · 10% stronger ≈ 57% · 25% ≈ 66% · 50% ≈ 77% · 2× ≈ 89%
 const BATTLE_K = 3;
 function winChance(a, d){ a=Math.max(0,a); d=Math.max(1,d); const x=Math.pow(a/d, BATTLE_K); return Math.max(0.05, Math.min(0.95, x/(1+x))); }
-function battleOdds(attStr, def){ return winChance(attStr, def.mil_strength||1); }
+function battleOdds(attStr, def){ const p=G.player; return winChance(attStr*(p?stratAtkMul(p,def):1), (def.mil_strength||1)*(p?stratDefMul(def,p):1)); }
 // Loser pays 10% of its treasury to the winner; wars never end on their own
 function payWarIndemnity(loser, winner){
   const amt = Math.max(0, loser.treasury)*0.10;
@@ -16387,12 +16440,12 @@ function payWarIndemnity(loser, winner){
 function resolveBattle(attacker, defender, sentUnits){
   queueWarStrikes(attacker, defender, 'battle');
   const sentStr = unitsStrength(sentUnits, attacker);
-  const ratio = battleOdds(sentStr, defender);
+  const ratio = winChance(sentStr*stratAtkMul(attacker,defender), (defender.mil_strength||1)*stratDefMul(defender,attacker));
   const won = Math.random() < ratio;
   gainXP(attacker, sentUnits, VET.battleXP + (won?VET.winXP:0));
   gainXP(defender, null, VET.battleXP + (won?0:VET.winXP));
-  const atkLoss = won ? 0.10+Math.random()*0.15 : 0.30+Math.random()*0.25;
-  const defLoss = won ? 0.45+Math.random()*0.30 : 0.10+Math.random()*0.15;
+  const atkLoss = (won ? 0.10+Math.random()*0.15 : 0.30+Math.random()*0.25)*stratLossMul(attacker,defender);
+  const defLoss = Math.min(0.9,(won ? 0.45+Math.random()*0.30 : 0.10+Math.random()*0.15)*stratLossMul(defender,attacker));
   Object.keys(sentUnits).forEach(k=>{ attacker.mil_units[k]=(attacker.mil_units[k]||0)+Math.round((sentUnits[k]||0)*(1-atkLoss)); });
   COMBAT_UNITS.forEach(k=>{ defender.mil_units[k]=Math.max(0,Math.round((defender.mil_units[k]||0)*(1-defLoss))); });
   calcMilStrength(attacker); calcMilStrength(defender);
@@ -16403,10 +16456,16 @@ function resolveBattle(attacker, defender, sentUnits){
     attacker.eventModifier=(attacker.eventModifier||0)+5; defender.eventModifier=(defender.eventModifier||0)-10;
     // Facing defeat, the enemy calls in its allies, and a nuclear power may choose the bomb over surrender
     aiCallAllies(defender, attacker);
+    (attacker.battleWins=attacker.battleWins||{})[defender.id]=(attacker.battleWins[defender.id]||0)+1;
+    const fr=shiftFront(attacker, defender, warStrat(attacker,warOf(attacker,defender))==='blitz'?FRONT.blitzWin:FRONT.win);
+    const broken = COMBAT_UNITS.reduce((s,k)=>s+(defender.mil_units[k]||0),0) < 0.3*COMBAT_UNITS.reduce((s,k)=>s+(defender.fiscal?.milStart?.[k]||1),0);
     if(aiConsiderNuke(defender, attacker, 'lost'))
       addEv('w','☢️ No Surrender',`${defender.flag}${defender.name} answered the defeat with a nuclear strike instead of surrendering. The war goes on.`);
-    else resolveDefeat(attacker, defender);
+    else if(fr>=FRONT.surrender || broken) resolveDefeat(attacker, defender);
+    else addEv('d','🗺️ Front Advances',`${frontText(fr)}. Hold ${FRONT.surrender}% (or break their army) to force a surrender, or offer peace terms now from the Foreign tab.`);
   } else {
+    shiftFront(attacker, defender, FRONT.loss);
+    (defender.battleWins=defender.battleWins||{})[attacker.id]=(defender.battleWins[attacker.id]||0)+1;
     const paid = payWarIndemnity(attacker, defender);
     addEv('w','⚔️ Defeat',`${defender.flag}${defender.name} repelled your attack (${pct}% success rate). You lost ${Math.round(atkLoss*100)}% of the force and paid ${fmtBil(paid)} (10% of treasury). The war continues.`);
     addWorldEv('w','⚔️ Attack Repelled',`${defender.flag}${defender.name} repels ${attacker.flag}${attacker.name}.`,defender.flag,'⚔️');
@@ -17188,11 +17247,14 @@ function availableUnits(c,k){ return Math.floor((c.mil_units?.[k]||0) * (k==='gr
 function aiBattle(att, def){
   queueWarStrikes(att, def, 'battle');
   const eA=expStrength(att,def), eD=expStrength(def,att);
-  const aS=(att.mil_strength||0)+eA, dS=Math.max(1,(def.mil_strength||1)+eD);
+  const aS=((att.mil_strength||0)+eA)*stratAtkMul(att,def), dS=Math.max(1,((def.mil_strength||1)+eD)*stratDefMul(def,att));
   const ratio = winChance(aS, dS);
   const won = Math.random() < ratio;
-  const atkLoss = won ? 0.08+Math.random()*0.12 : 0.20+Math.random()*0.20;
-  const defLoss = won ? 0.35+Math.random()*0.30 : 0.08+Math.random()*0.12;
+  const atkLoss = Math.min(0.85,(won ? 0.08+Math.random()*0.12 : 0.20+Math.random()*0.20)*stratLossMul(att,def));
+  const defLoss = Math.min(0.85,(won ? 0.35+Math.random()*0.30 : 0.08+Math.random()*0.12)*stratLossMul(def,att));
+  shiftFront(att, def, won ? (warStrat(att,warOf(att,def))==='blitz'?FRONT.aiWin*1.35:FRONT.aiWin) : FRONT.aiLoss);
+  if(def===G.player && won) (att.battleWins=att.battleWins||{})[def.id]=(att.battleWins[def.id]||0)+1;
+  if(att===G.player || (!won && def===G.player)) (def.battleWins=def.battleWins||{})[att.id]=(def.battleWins[att.id]||0)+(won?0:1);
   COMBAT_UNITS.forEach(k=>{
     att.mil_units[k]=Math.round((att.mil_units[k]||0)*(1-atkLoss));
     def.mil_units[k]=Math.round((def.mil_units[k]||0)*(1-defLoss));
@@ -17220,6 +17282,362 @@ function aiBattle(att, def){
   }
 }
 
+// ═══════════════════════════════════════════════════════════════════
+//   WAR DEPTH — fronts, strategies, peace terms, cyber war and nuclear deterrence
+// ═══════════════════════════════════════════════════════════════════
+// Every war has a front: 0 is the pre-war border, +100 means side `a` holds all of `b`'s border region.
+// Battles move it a lot, the chosen strategy moves it a little every day. Holding 70%+ forces a surrender.
+const FRONT = { win:30, blitzWin:42, loss:-12, aiWin:24, aiLoss:-8, surrender:70, aiDecisive:90 };
+function warOf(x,y){ return x&&y ? (G.wars||[]).find(w=>(w.a===x.id&&w.b===y.id)||(w.a===y.id&&w.b===x.id)) : null; }
+function frontFor(x,y){ const w=warOf(x,y); if(!w) return 0; const f=w.front||0; return w.a===x.id ? f : -f; }
+function shiftFront(x,y,d){
+  const w=warOf(x,y); if(!w || !d) return frontFor(x,y);
+  const old=w.front||0; w.front=Math.max(-100, Math.min(100, old+(w.a===x.id?d:-d)));
+  if(Math.round(old/5)!==Math.round(w.front/5)) G._frontV=(G._frontV||0)+1;
+  return frontFor(x,y);
+}
+function frontText(f){ const a=Math.abs(Math.round(f)); return a<3 ? 'Stalemate on the border' : f>0 ? `You hold ${a}% of their border region` : `They hold ${a}% of your border region`; }
+
+// ── STRATEGY — how a side fights a war ──
+const WAR_STRATS = {
+  defend:   { ico:'🛡️', name:'Hold the line',  push:0,    desc:'Dig in: +20% defence when attacked. The front only moves in battles.' },
+  blitz:    { ico:'⚡', name:'Blitzkrieg',      push:0.55, desc:'Armour punches through: +25% attack, big gains when you win, daily advances. Your losses ×1.3 and stability falls.' },
+  siege:    { ico:'🏰', name:'Siege & attrition', push:0.2, desc:'Grind them down: their army and stability bleed every day. Your losses ×0.7.' },
+  air:      { ico:'✈️', name:'Air campaign',    push:0.12, desc:'Bomb depots, bases and power plants every day. Needs fighters or bombers.', needs:c=>(c.mil_units?.fighters||0)+(c.mil_units?.bombers||0)>0 },
+  blockade: { ico:'⚓', name:'Naval blockade',  push:0.04, desc:'Close their ports: their GDP and treasury drain every day. Needs submarines or carriers, and a coastline to blockade.', needs:(c,e)=>(c.mil_units?.submarines||0)+(c.mil_units?.carrier_fleets||0)>0 && !e?.isLandlocked },
+};
+function warStrat(c, w){ return w?.strat?.[c.id] || (c===G.player ? 'defend' : aiPickStrat(c, w)); }
+function aiPickStrat(c, w){
+  if(!w) return 'defend'; w.strat=w.strat||{}; if(w.strat[c.id]) return w.strat[c.id];
+  const e=CTRY[w.a===c.id?w.b:w.a]; if(!e) return 'defend';
+  const r=(c.mil_strength||0)/Math.max(1,e.mil_strength||1), u=c.mil_units||{};
+  const naval=(u.submarines||0)*3+(u.carrier_fleets||0)*25, air=(u.fighters||0)+(u.bombers||0)*2;
+  const pick = r<0.7 ? 'defend' : (naval>30 && !e.isLandlocked && Math.random()<0.35) ? 'blockade' : (air>150 && Math.random()<0.4) ? 'air' : r>1.6 ? 'blitz' : 'siege';
+  return (w.strat[c.id]=pick);
+}
+function setWarStrat(tid, s){
+  const p=G.player, c=CTRY[tid], w=warOf(p,c); if(!w || !WAR_STRATS[s]) return;
+  const S=WAR_STRATS[s]; if(S.needs && !S.needs(p,c)){ addEv('w',`${S.ico} ${S.name}`, s==='air'?'You need fighters or bombers.':`You need submarines or carrier fleets${c.isLandlocked?', and they have no coastline':''}.`); return; }
+  (w.strat=w.strat||{})[p.id]=s;
+  addEv('d',`${S.ico} ${S.name}`,`War with ${c.name}: ${S.desc}`);
+  renderDiplo();
+}
+// Battle modifiers from strategy (and cyber attacks on command networks)
+function c4iMul(c){ return (c?.c4iUntil||0)>G.totalDays ? 0.8 : 1; }
+function stratAtkMul(att, def){ const w=warOf(att,def); return (warStrat(att,w)==='blitz'?1.25:1)*c4iMul(att); }
+function stratDefMul(def, att){ const w=warOf(att,def); return (warStrat(def,w)==='defend'?1.2:1)*c4iMul(def); }
+function stratLossMul(c, opp){ const s=warStrat(c, warOf(c,opp)); return s==='blitz'?1.3 : s==='siege'?0.7 : 1; }
+// Daily: the front creeps, and each side's strategy wears the other down
+function warDailyFx(w){
+  const a=CTRY[w.a], b=CTRY[w.b]; if(!a||!b||!a.wars?.has(b.id)) return;
+  const since=G.totalDays-(w.startDay||0); if(since<5) return;
+  const side=(x,y)=>{
+    const s=warStrat(x,w), S=WAR_STRATS[s]; if(!S) return 0;
+    if(S.needs && !S.needs(x,y)){ if(w.strat) w.strat[x.id]='siege'; return 0; }
+    const ratio=Math.max(0.25, Math.min(3, (x.mil_strength||0)/Math.max(1,y.mil_strength||1)));
+    const yu=y.mil_units||{}, isP=x===G.player;
+    if(s==='blitz') x.stability=Math.max(3,(x.stability||50)-0.05);
+    if(s==='siege'){ COMBAT_UNITS.forEach(k=>{ if(yu[k]>0) yu[k]=Math.max(0, yu[k]-Math.max(0, Math.round(yu[k]*0.0015*Math.min(2,ratio)))); }); y.stability=Math.max(3,(y.stability||50)-0.08); }
+    if(s==='air'){ const ar=Math.min(2.5,((x.mil_units?.fighters||0)+(x.mil_units?.bombers||0)*2)/Math.max(1,(yu.fighters||0)+1));
+      ['mechanized_vehicles','artillery','fighters'].forEach(k=>{ if(yu[k]>0) yu[k]=Math.max(0, yu[k]-Math.max(0, Math.round(yu[k]*0.0025*ar))); });
+      if(y.powerPlants && Math.random()<0.02*ar){ const act=Object.keys(y.powerPlants).filter(k=>y.powerPlants[k]>0); if(act.length){ y.powerPlants[act[0]]--; if(y===G.player) addEv('w','✈️ Air Raid',`${x.name}'s bombers destroyed one of your power plants.`); } }
+      if(since%6===0) queueWarStrikes(x,y,'bombard'); y.stability=Math.max(3,(y.stability||50)-0.05); }
+    if(s==='blockade'){ const nr=Math.min(2.5,((x.mil_units?.submarines||0)*3+(x.mil_units?.carrier_fleets||0)*25)/Math.max(1,(yu.submarines||0)*3+(yu.carrier_fleets||0)*25+10));
+      y.gdp*=1-0.00025*nr; y.treasury-=Math.max(0,y.gdp)*0.00004*nr; y.happiness=Math.max(0,(y.happiness||50)-0.04);
+      if(y===G.player && since%30===0) addEv('w','⚓ Blockade',`${x.name}'s navy is blockading your ports: GDP and treasury are draining.`); }
+    if(COMBAT_UNITS.some(k=>(yu[k]||0)>0)) calcMilStrength(y);
+    return S.push*ratio*(isP?0.6:1)/Math.sqrt(Math.max(1,x.wars.size));
+  };
+  const d=side(a,b)-side(b,a);
+  if(d) shiftFront(a,b,d);
+}
+
+// ── FRONT LINES on the map — wars across a land border ──
+let _hatch={};
+function hatchFor(ctx, col, k){
+  let c=_hatch[col]; if(!c){ c=document.createElement('canvas'); c.width=c.height=8; const x=c.getContext('2d');
+    x.strokeStyle=`rgba(${col},.55)`; x.lineWidth=1.6; x.beginPath(); x.moveTo(-2,10); x.lineTo(10,-2); x.moveTo(-2,2); x.lineTo(2,-2); x.moveTo(6,10); x.lineTo(10,6); x.stroke(); _hatch[col]=c; }
+  const pat=ctx.createPattern(c,'repeat');
+  try{ const s=1/((G._dsx||G.animS||1)*k); pat.setTransform(new DOMMatrix([s,0,0,s,0,0])); }catch(e){}
+  return pat;
+}
+function frontGeo(w){
+  if(!G.topoData || !G.path) return null;
+  const annexSig=CLIST.reduce((s,c)=>s+(c.annexedBy?c.id:0),0);
+  const key=`${G._projV||0}|${annexSig}`;
+  if(w._fg && w._fg.key===key) return w._fg.v;
+  let v=null;
+  try{
+    const geoms=G.topoData.objects.countries.geometries;
+    const mesh=topojson.mesh(G.topoData, G.topoData.objects.countries, (x,y)=>{ if(x===y) return false; const r1=realmOfGeom(x), r2=realmOfGeom(y); return (r1===w.a&&r2===w.b)||(r1===w.b&&r2===w.a); });
+    const d=mesh && mesh.coordinates?.length ? G.path(mesh) : null;
+    if(d){
+      const area=r=>{ const fc=topojson.feature(G.topoData,{type:'GeometryCollection',geometries:geoms.filter(g=>realmOfGeom(g)===r)}); const s=G.path(fc), bb=G.path.bounds(fc);
+        const sz=Math.sqrt(Math.max(1,(bb[1][0]-bb[0][0])*(bb[1][1]-bb[0][1]))); return { clip:new Path2D(s||''), depth:Math.max(3, Math.min(45, sz*0.33)) }; };
+      const A=area(w.a), B=area(w.b);
+      v={ border:new Path2D(d), clipA:A.clip, clipB:B.clip, depthA:A.depth, depthB:B.depth };
+    }
+  }catch(e){ v=null; }
+  Object.defineProperty(w,'_fg',{ value:{ key, v }, writable:true, enumerable:false, configurable:true });   // never saved
+  return v;
+}
+function drawFrontLines(ctx, toCP, k, W, H, p){
+  if(!G.wars?.length || !G.topoData || !p) return;
+  let n=0;
+  for(const w of G.wars){
+    const A=CTRY[w.a], B=CTRY[w.b]; if(!A||!B||!A.wars?.has(B.id)) continue;
+    const mine=A===p||B===p; if(!mine && ++n>30) continue;
+    const g=frontGeo(w); if(!g) continue;
+    const f=w.front||0, adv=f>=0?A:B, los=f>=0?B:A, mag=Math.abs(f)/100;
+    const col = adv===p && mag>0.02 ? '255,196,64' : los===p && mag>0.02 ? '255,77,94' : mine ? '255,120,96' : '255,140,90';
+    ctx.save(); vxf(ctx); ctx.lineJoin='round'; ctx.lineCap='round';
+    if(mag>0.02){
+      const depth=(f>=0?g.depthB:g.depthA)*mag;
+      ctx.save(); ctx.clip(f>=0?g.clipB:g.clipA);
+      ctx.strokeStyle=`rgba(${col},.95)`; ctx.lineWidth=2*depth+2.4/k; ctx.stroke(g.border);          // the rim left standing is the front line
+      ctx.globalCompositeOperation='destination-out'; ctx.strokeStyle='#000'; ctx.lineWidth=2*depth; ctx.stroke(g.border);
+      ctx.globalCompositeOperation='source-over';
+      ctx.strokeStyle=`rgba(${col},.16)`; ctx.stroke(g.border); ctx.strokeStyle=hatchFor(ctx,col,k); ctx.stroke(g.border);   // occupied ground, hatched
+      ctx.restore();
+    }
+    ctx.setLineDash([3/k,3/k]); ctx.strokeStyle=`rgba(${col},${mine?.85:.6})`; ctx.lineWidth=(mine?1.6:1.1)/k; ctx.stroke(g.border); ctx.setLineDash([]);   // the pre-war border
+    ctx.restore();
+  }
+}
+
+// ── PEACE TERMS — dictate what the loser gives up. They accept if your war score covers the terms. ──
+const PEACE_TERMS = [
+  { id:'land10', grp:'land', ico:'🗺️', name:'Cede 10% of their land',  cost:25, pct:0.10 },
+  { id:'land20', grp:'land', ico:'🗺️', name:'Cede 20% of their land',  cost:45, pct:0.20 },
+  { id:'land30', grp:'land', ico:'🗺️', name:'Cede 30% of their land',  cost:65, pct:0.30 },
+  { id:'rep2',   grp:'rep',  ico:'💰', name:'Reparations: 2% of their GDP',  cost:10, pct:0.02 },
+  { id:'rep5',   grp:'rep',  ico:'💰', name:'Reparations: 5% of their GDP',  cost:20, pct:0.05 },
+  { id:'rep10',  grp:'rep',  ico:'💰', name:'Reparations: 10% of their GDP', cost:35, pct:0.10 },
+  { id:'disarm', grp:'disarm', ico:'🪖', name:'Disarmament', cost:25, desc:'Their army is halved and can barely rebuild for 5 years.' },
+  { id:'regime', grp:'gov',  ico:'🏛️', name:'Regime change', cost:45, desc:'A friendly government takes over: relations 85, your system of government.' },
+  { id:'puppet', grp:'gov',  ico:'⛓️', name:'Puppet state', cost:60, desc:'They become your vassal: tribute and a UN vote.' },
+];
+function warScore(p, c){
+  const w=warOf(p,c); if(!w) return 0;
+  const age=G.totalDays-(w.startDay||0), myW=p.battleWins?.[c.id]||0, theirW=c.battleWins?.[p.id]||0;
+  return Math.max(-100, Math.min(100, frontFor(p,c) + (myW-theirW)*8 + ((50-(c.stability??50))-(50-(p.stability??50)))*0.15 + (age>365?5:0)));
+}
+function termsCost(sel){ return sel.reduce((s,id)=>s+(PEACE_TERMS.find(t=>t.id===id)?.cost||0),0); }
+function termsChance(p, c, sel){
+  const score=warScore(p,c), cost=termsCost(sel), rel=(c.rels[p.id]??50);
+  if(!sel.length) return Math.max(0.05, Math.min(0.95, peaceChance(p,c) + Math.max(0,score)/120));
+  return Math.max(0.02, Math.min(0.98, 0.5 + (score-cost)/40 + (rel-40)/400));
+}
+function openPeaceTerms(tid){
+  const p=G.player, c=CTRY[tid]; if(!p||!c||!p.wars.has(c.id)) return;
+  document.getElementById('terms-modal')?.remove(); pauseForModal();
+  const M=document.createElement('div'); M.id='terms-modal'; M._sel=[];
+  M.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:9400;display:flex;align-items:center;justify-content:center;';
+  M.addEventListener('click',e=>{ if(e.target===M){ M.remove(); resumeFromModal(); } });
+  document.body.appendChild(M); peaceTermsRender();
+  function close(){ M.remove(); resumeFromModal(); }
+  M._close=close; M._tid=tid;
+}
+function peaceTermsToggle(id){
+  const M=document.getElementById('terms-modal'); if(!M) return;
+  const t=PEACE_TERMS.find(x=>x.id===id); if(!t) return;
+  if(M._sel.includes(id)) M._sel=M._sel.filter(x=>x!==id);
+  else { M._sel=M._sel.filter(x=>PEACE_TERMS.find(y=>y.id===x)?.grp!==t.grp || (t.grp==='gov'&&false)); if(t.grp==='gov') M._sel=M._sel.filter(x=>PEACE_TERMS.find(y=>y.id===x)?.grp!=='gov'); M._sel.push(id); }
+  peaceTermsRender();
+}
+function peaceTermsRender(){
+  const M=document.getElementById('terms-modal'); if(!M) return; const p=G.player, c=CTRY[M._tid]; if(!c) return;
+  const score=warScore(p,c), cost=termsCost(M._sel), ch=termsChance(p,c,M._sel), f=frontFor(p,c);
+  const scol=score>=40?'var(--green)':score>=0?'var(--gold)':'var(--red2)';
+  const left=Math.max(0,(p._peaceTried?.[c.id]??-1e9)+PEACE_RETRY_DAYS-G.totalDays);
+  const row=t=>{ const on=M._sel.includes(t.id), val=t.grp==='land'?`${fmtPeopleM(c.pop*t.pct)} people · ${fmtShort(c.gdp*t.pct)} of GDP`:t.grp==='rep'?`${fmtShort(c.gdp*t.pct)} over a year`:t.desc;
+    return `<div onclick="peaceTermsToggle('${t.id}')" style="cursor:pointer;display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:center;padding:7px 9px;margin-bottom:5px;border-radius:4px;border:1px solid ${on?'var(--gold)':'var(--border2)'};background:${on?'rgba(200,168,75,.1)':'var(--bg3)'}">
+      <span style="font-size:18px">${t.ico}</span><div><div style="font-size:var(--fs-sm);color:${on?'var(--gold)':'var(--text)'};font-weight:600">${on?'✓ ':''}${t.name}</div><div style="font-size:var(--fs-xs);color:var(--text3)">${val}</div></div>
+      <b style="font-size:var(--fs-sm);color:var(--text2)">${t.cost}</b></div>`; };
+  M.innerHTML=`<div style="background:var(--bg2);border:1px solid var(--border2);border-radius:6px;width:520px;max-width:96vw;max-height:88vh;overflow-y:auto;box-shadow:0 8px 40px rgba(0,0,0,.8);">
+    <div style="padding:14px 18px 10px;border-bottom:1px solid var(--border2);background:linear-gradient(135deg,rgba(200,168,75,.12),transparent)">
+      <div style="font-size:var(--fs-xs);color:var(--text3);text-transform:uppercase;letter-spacing:.12em">Peace conference</div>
+      <div style="font-family:'IBM Plex Sans Condensed',sans-serif;font-size:var(--fs-xl);color:var(--gold);font-weight:700">${p.flag} ${p.name} × ${c.flag} ${c.name}</div>
+      <div style="font-size:var(--fs-xs);color:var(--text2);margin-top:4px">${frontText(f)} · battles won ${p.battleWins?.[c.id]||0}, lost ${c.battleWins?.[p.id]||0}</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-size:var(--fs-sm)"><span style="color:var(--text2)">War score</span><b style="color:${scol}">${Math.round(score)}</b></div>
+      <div style="position:relative;height:6px;background:var(--bg4);border-radius:3px;margin-top:4px"><div style="position:absolute;left:50%;width:1px;top:-2px;bottom:-2px;background:var(--text3)"></div>
+        <div style="position:absolute;top:0;bottom:0;${score>=0?`left:50%;width:${score/2}%`:`right:50%;width:${-score/2}%`};background:${scol};border-radius:3px"></div></div>
+    </div>
+    <div style="padding:12px 18px">
+      <div style="font-size:var(--fs-xs);color:var(--text3);margin-bottom:8px">Pick your terms. Each costs war score; the more you ask beyond your score, the less likely they sign. Nothing selected = white peace.</div>
+      ${PEACE_TERMS.map(row).join('')}
+      <div style="display:flex;justify-content:space-between;margin:10px 0 4px;font-size:var(--fs-sm)"><span style="color:var(--text2)">Terms cost <b style="color:var(--text)">${cost}</b> of your score <b style="color:${scol}">${Math.round(score)}</b></span>
+        <span>Chance they sign <b style="color:${ch>=0.6?'var(--green)':ch>=0.3?'var(--gold)':'var(--red2)'}">${Math.round(ch*100)}%</b></span></div>
+      ${left?`<div style="font-size:var(--fs-xs);color:var(--red2);margin-bottom:6px">They refused your last offer: they'll hear new terms in ${left} days.</div>`:''}
+      <div style="display:flex;gap:6px;margin-top:8px"><button class="eab success" style="flex:1" ${left?'disabled':''} onclick="proposePeaceTerms()">📜 Propose ${M._sel.length?'these terms':'white peace'}</button>
+        <button class="eab" onclick="document.getElementById('terms-modal')._close()">Close</button></div>
+    </div></div>`;
+}
+function proposePeaceTerms(){
+  const M=document.getElementById('terms-modal'); if(!M) return; const p=G.player, c=CTRY[M._tid]; if(!c||!p.wars.has(c.id)) return M._close();
+  const sel=[...M._sel], ch=termsChance(p,c,sel);
+  if(Math.random()<ch){ M._close(); applyPeaceTermsTo(p, c, sel); }
+  else { (p._peaceTried=p._peaceTried||{})[c.id]=G.totalDays;
+    addEv('w','📜 Terms Rejected',`${c.name} rejected your terms (${Math.round(ch*100)}% chance). Win more ground or ask for less; they'll talk again in ${PEACE_RETRY_DAYS} days.`); peaceTermsRender(); }
+}
+function cedeLand(from, to, pct){
+  const dp=from.pop*pct, dg=from.gdp*pct;
+  from.pop-=dp; from.gdp-=dg; to.pop+=dp; to.gdp+=dg;
+  if(to.fiscal?.pop0) to.fiscal.pop0+=dp;                     // the new provinces bring their own services budget
+  if(to.housing) to.housing.stock+=dp*0.8;
+  [from.nr_fac, from.gd_fac].forEach(F=>{ if(F) Object.keys(F).forEach(k=>{ const n=Math.floor((F[k]||0)*pct); if(n>0) F[k]-=n; }); });
+  (to.ceded=to.ceded||[]).push({ from:from.abbr, pct, day:G.totalDays, pop:dp, gdp:dg });
+  G._lblV=(G._lblV||0)+1;
+}
+function applyPeaceTermsTo(win, lose, sel){
+  const got=[];
+  sel.forEach(id=>{ const t=PEACE_TERMS.find(x=>x.id===id); if(!t) return;
+    if(t.grp==='land'){ cedeLand(lose, win, t.pct); got.push(`${Math.round(t.pct*100)}% of ${lose.name}'s land (${fmtPeopleM(lose.pop*t.pct/(1-t.pct))} people)`); }
+    if(t.grp==='rep'){ const total=lose.gdp*t.pct; (G.reparations=G.reparations||[]).push({ from:lose.id, to:win.id, left:12, each:total/12, next:G.totalDays+30 }); got.push(`${fmtBil(total)} in reparations over 12 months`); }
+    if(id==='disarm'){ COMBAT_UNITS.forEach(k=>{ lose.mil_units[k]=Math.floor((lose.mil_units[k]||0)*0.5); }); lose.disarmedUntil=G.totalDays+5*365; calcMilStrength(lose); got.push('disarmament for 5 years'); }
+    if(id==='regime'){ lose.rels[win.id]=85; if(lose.relBase) lose.relBase[win.id]=Math.max(lose.relBase[win.id]??50,80); win.rels[lose.id]=Math.max(win.rels[lose.id]??50,70);
+      lose.governmentLaw=win.governmentLaw; try{ makeLeader(lose,'coup'); }catch(e){} got.push(`a new, friendly government (${leaderFull?.(lose)||'new leader'})`); }
+  });
+  const puppet=sel.includes('puppet');
+  if(puppet){ vassalizeCountry(lose.id); got.push('vassal status'); }
+  else endWar(win, lose);
+  win.infamy=(win.infamy||0)+(sel.some(id=>id.startsWith('land'))?8:0);
+  addEv('d','📜 Peace Signed',`${lose.flag}${lose.name} accepted your terms${got.length?': '+got.join(' · '):' (white peace)'}.`);
+  addWorldEv('d','📜 Peace Treaty',`${win.flag}${win.name} and ${lose.flag}${lose.name} sign a peace treaty${got.length?` (${lose.name} concedes ${got.length} term${got.length>1?'s':''})`:''}.`,win.flag,'📜');
+  colorMap(); lpRender(); topbarUpdate();
+}
+function tickReparations(){
+  if(!G.reparations?.length) return;
+  G.reparations=G.reparations.filter(r=>{
+    if(G.totalDays<r.next) return true;
+    const a=CTRY[r.from], b=CTRY[r.to]; if(!a||!b||a.annexedBy) return false;
+    a.treasury-=r.each; b.treasury+=r.each; r.left--; r.next=G.totalDays+30;
+    if(b===G.player) addEv('d','💰 Reparations',`${a.name} paid ${fmtBil(r.each)} (${r.left} payment${r.left===1?'':'s'} left).`);
+    if(a===G.player) addEv('w','💰 Reparations',`You paid ${b.name} ${fmtBil(r.each)} (${r.left} left).`);
+    return r.left>0;
+  });
+}
+
+// ── CYBER WAR — operations against networks; data centres defend (and attack) ──
+function cyberPower(c){ return interiorStats(c).covert*1.2 + (infraFx(c)?.cyber||0)*1.5 + Math.min(0.15, Math.log10(1+gdppc(c))*0.05); }
+function cyberChance(p,t,base){ return Math.max(0.05, Math.min(0.9, base + cyberPower(p) - interiorStats(t).counterIntel*0.8)); }
+const CYBER_OPS = [
+  { id:'cyber_grid', name:'Cyber Attack: Power Grid', ico:'💻', cost:0.5, cd:30, desc:'Malware shuts down their grid controls for 20 days: industry stalls, stability falls. Data centres help you; theirs defend.',
+    chance(p,t){ return cyberChance(p,t,0.35); },
+    action(p,t){ t.gridCyberUntil=G.totalDays+20; t.stability=Math.max(3,(t.stability||50)-5); t.eventModifier=(t.eventModifier||0)-8;
+      if(t!==G.player) t.gdp*=0.996;
+      addWorldEv('w','💻 Blackout',`A cyber attack blacks out power across ${t.name}.`,'💻','');
+      return { ok:true, text:`Grid attack worked: ${t.name}'s power network is down for 20 days.` }; } },
+  { id:'cyber_bank', name:'Cyber Heist: Central Bank', ico:'🏦', cost:0.3, cd:45, desc:'Siphon reserves from their central bank: up to 3% of their treasury (max $25B).',
+    chance(p,t){ return cyberChance(p,t,0.25); },
+    action(p,t){ const take=Math.max(0, Math.min(25, Math.max(0,t.treasury)*0.03)); if(take<0.01) return { ok:false, text:`${t.name}'s treasury is empty.` };
+      t.treasury-=take; p.treasury+=take; addWorldEv('w','🏦 Bank Hacked',`Hackers drained reserves from ${t.name}'s central bank.`,'🏦','');
+      return { ok:true, text:`Heist complete: ${fmtShort(take)} moved from ${t.name} into your treasury.` }; } },
+  { id:'cyber_c4i', name:'Cyber Attack: Military Networks', ico:'📡', cost:1, cd:30, desc:'Blind their command, radar and communications: their forces fight at −20% for 30 days.',
+    chance(p,t){ return cyberChance(p,t,0.3); },
+    action(p,t){ t.c4iUntil=G.totalDays+30; addWorldEv('w','📡 Networks Down',`${t.name}'s military communications were knocked offline.`,'📡','');
+      return { ok:true, text:`${t.name}'s command networks are down: their forces fight at −20% for 30 days.` }; } },
+];
+// Enemies at war with you hit back in cyberspace now and then
+function aiCyberStrike(a, p){
+  if(Math.random()>1/45) return;
+  if(Math.random()<interiorStats(p).counterIntel){ addEv('d','🛡️ Cyber Attack Stopped',`Your networks repelled a cyber attack from ${a.name}. Data centres and Intelligence Hubs help.`); return; }
+  const k=Math.random();
+  if(k<0.45){ p.gridCyberUntil=G.totalDays+15; addEv('w','💻 Grid Hacked',`${a.name} hacked your power grid: power efficiency −30% for 15 days. Data centres defend against this.`); }
+  else if(k<0.75){ p.c4iUntil=G.totalDays+20; addEv('w','📡 Networks Hit',`${a.name} disrupted your military networks: your forces fight at −20% for 20 days.`); }
+  else { const loss=Math.min(10, Math.max(0,p.treasury)*0.01); p.treasury-=loss; addEv('w','🏦 Bank Hacked',`Hackers from ${a.name} stole ${fmtShort(loss)} from your central bank.`); }
+}
+
+// ── NUCLEAR DETERRENCE — missile defence, doctrine and arms control ──
+const ABM = { cost:8, upkeep:0.012, per:0.10, cap:0.85 };    // $B per battery, $B/day each, intercept chance each (compounding), max
+const ABM_2010 = { USA:4, RUS:3, ISR:3, JPN:2, CHN:1, IND:1, KOR:1, FRA:1 };
+function abmChance(c){ return Math.min(ABM.cap, 1-Math.pow(1-ABM.per, c?.abm||0)); }
+function seedABM(){ CLIST.forEach(c=>{ if(c.abm==null) c.abm=ABM_2010[c.abbr]||0; }); }
+function abmUpkeepDaily(c){ return Math.max(0,(c.abm||0)-(ABM_2010[c.abbr]||0))*ABM.upkeep; }
+function buildABM(n){
+  const p=G.player; if(!p) return; n=Math.max(1,n|0); const cost=ABM.cost*n;
+  if(p.treasury<cost){ addEv('w','🛡️ Missile Defence',`Needs ${fmtShort(cost)}.`); return; }
+  p.treasury-=cost; publicInvest(p,cost,0.4); p.abm=(p.abm||0)+n;
+  addEv('d','🛡️ Missile Defence',`${n} interceptor batter${n>1?'ies':'y'} deployed. Each incoming ICBM is now stopped ${Math.round(abmChance(p)*100)}% of the time.`);
+  renderMilitary(); topbarUpdate();
+}
+const DOCTRINES = {
+  nfu:   { ico:'🕊️', name:'No first use', desc:'You pledge never to strike first. The world trusts you more (+3 relations everywhere). Striking first breaks the pledge: +25 infamy and another −20 relations.' },
+  deter: { ico:'⚖️', name:'Deterrence',   desc:'The default: you decide every launch yourself.' },
+  low:   { ico:'🚨', name:'Launch on warning', desc:'If anyone launches at you, one of your ICBMs fires back automatically before theirs lands. Enemies are far less likely to strike you (×0.35). The world is uneasy (−3 relations).' },
+};
+function setDoctrine(d){
+  const p=G.player; if(!p||!DOCTRINES[d]||p.nukeDoctrine===d) return;
+  const was=p.nukeDoctrine||'deter'; p.nukeDoctrine=d;
+  if(d==='nfu' && was!=='nfu') CLIST.forEach(c=>{ if(c!==p && !c.annexedBy) relShift(c,p,3); });
+  if(d==='low' && was!=='low') CLIST.forEach(c=>{ if(c!==p && !c.annexedBy && !c.allies.has(p.id)) relShift(c,p,-3); });
+  addEv('d',`${DOCTRINES[d].ico} Nuclear Doctrine`,`${DOCTRINES[d].name}. ${DOCTRINES[d].desc}`);
+  addWorldEv('i',`${DOCTRINES[d].ico} Nuclear Doctrine`,`${p.flag}${p.name} adopts a "${DOCTRINES[d].name.toLowerCase()}" nuclear doctrine.`,p.flag,'☢️');
+  renderMilitary();
+}
+// Arms control: freeze both arsenals; either side can later agree a 25% cut
+function armsTreaty(c, d){ const p=G.player; return p && c && (p.armsTreaties?.[c.id]); }
+function proposeArmsTreaty(tid){
+  const p=G.player, c=CTRY[tid]; if(!p||!c) return;
+  if(!hasNukes(p)&&!atomicReady(p)){ addEv('w','📜 Arms Control','You have no nuclear arsenal to limit.'); return; }
+  if(p.wars.has(c.id)){ addEv('w','📜 Arms Control',`You are at war with ${c.name}.`); return; }
+  const rel=c.rels[p.id]??50, ch=Math.max(0.05, Math.min(0.9, (rel-25)/55 + (p.nukeDoctrine==='nfu'?0.15:0) - (p.nukeDoctrine==='low'?0.1:0)));
+  const tried=(p._armsTried||{})[tid]; if(tried!=null && G.totalDays-tried<60){ addEv('w','📜 Arms Control',`${c.name} will consider new talks in ${60-(G.totalDays-tried)} days.`); return; }
+  if(Math.random()<ch){
+    (p.armsTreaties=p.armsTreaties||{})[c.id]={ since:G.totalDays, capMe:Math.max(p.nukes||0,1), capThem:c.nukes||0 };
+    relShift(c,p,15); if(c.relBase) c.relBase[p.id]=Math.min(100,(c.relBase[p.id]??50)+8);
+    addEv('d','📜 Arms Control Treaty',`${c.name} signed. Both arsenals are frozen (you ${p.nukes||0}, them ${c.nukes||0}). Relations +15, and neither side is likely to strike the other.`);
+    addWorldEv('d','📜 Arms Control',`${p.flag}${p.name} and ${c.flag}${c.name} sign a nuclear arms control treaty.`,p.flag,c.flag);
+  } else { (p._armsTried=p._armsTried||{})[tid]=G.totalDays; addEv('w','📜 Arms Control',`${c.name} declined (${Math.round(ch*100)}% chance; it depends on relations).`); }
+  renderMilitary();
+}
+function armsCut(tid){
+  const p=G.player, c=CTRY[tid], T=p?.armsTreaties?.[tid]; if(!T) return;
+  const me=Math.ceil((p.nukes||0)*0.25), them=Math.ceil((c.nukes||0)*0.25);
+  if(!me && !them){ addEv('i','📜 Arms Control','Nothing left to cut.'); return; }
+  p.nukes-=me; c.nukes-=them; T.capMe=p.nukes; T.capThem=c.nukes; if((p.nukes0||0)>p.nukes) p.nukes0=p.nukes; if((c.nukes0||0)>c.nukes) c.nukes0=c.nukes;
+  relShift(c,p,10); CLIST.forEach(x=>{ if(x!==p && x!==c && !x.annexedBy) relShift(x,p,1); });
+  addEv('d','📜 Arsenals Cut',`You dismantled ${me} ICBM${me===1?'':'s'}, ${c.name} ${them}. Relations +10 with ${c.name}, +1 with the world.`);
+  renderMilitary();
+}
+function leaveArmsTreaty(tid, why){
+  const p=G.player, c=CTRY[tid]; if(!p?.armsTreaties?.[tid]) return;
+  delete p.armsTreaties[tid]; relShift(c,p,-25); p.infamy=(p.infamy||0)+10;
+  CLIST.forEach(x=>{ if(x!==p && x!==c && !x.annexedBy) relShift(x,p,-3); });
+  addEv('w','📜 Treaty Broken',`${why||'You left'} the arms control treaty with ${c.name}: relations −25 with them, −3 worldwide, +10 infamy.`);
+  if(!why) renderMilitary();
+}
+function armsCapFor(p){ let cap=Infinity; Object.values(p.armsTreaties||{}).forEach(T=>{ cap=Math.min(cap,T.capMe); }); return cap; }
+function renderDeterrence(p){
+  const nuc=atomicReady(p)||hasNukes(p), ch=Math.round(abmChance(p)*100), doc=p.nukeDoctrine||'deter';
+  const powers=CLIST.filter(c=>c!==p && !c.annexedBy && hasNukes(c)).sort((a,b)=>(b.nukes||0)-(a.nukes||0));
+  const T=p.armsTreaties||{};
+  return `<div class="sec" style="margin-top:12px;">🛡️ Nuclear Deterrence</div>
+  <div style="background:var(--bg3);border:1px solid var(--border2);border-radius:3px;padding:8px 10px;margin-bottom:8px;font-size:12.5px;color:var(--text2);">
+    <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b style="color:#e8fbff">🛡️ Missile defence: ${p.abm||0} batter${(p.abm||0)===1?'y':'ies'}</b><span>stops <b style="color:${ch>=50?'var(--green)':ch>0?'var(--gold)':'var(--red2)'}">${ch}%</b> of incoming ICBMs</span></div>
+    <div style="height:4px;background:var(--bg4);margin:5px 0;border-radius:2px"><div style="height:100%;width:${ch/ABM.cap}%;max-width:100%;background:var(--teal)"></div></div>
+    <div style="font-size:11.5px;color:var(--text3)">${fmtShort(ABM.cost)} each · ${fmtBil(ABM.upkeep)}/day upkeep · each adds ~10% (up to ${Math.round(ABM.cap*100)}%). Interceptors meet the warhead before it lands.</div>
+    <div style="display:flex;gap:5px;margin-top:6px"><button class="eab primary" onclick="buildABM(1)">+1 (${fmtShort(ABM.cost)})</button><button class="eab primary" onclick="buildABM(5)">+5 (${fmtShort(ABM.cost*5)})</button></div>
+    ${nuc?`<div style="margin-top:10px;border-top:1px solid var(--border);padding-top:8px"><b style="color:#e8fbff">Doctrine</b>
+      <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:5px">${Object.entries(DOCTRINES).map(([k,d])=>`<button class="eab ${doc===k?'gold':''}" title="${d.desc}" onclick="setDoctrine('${k}')">${d.ico} ${d.name}</button>`).join('')}</div>
+      <div style="font-size:11.5px;color:var(--text3);margin-top:4px">${DOCTRINES[doc].desc}</div></div>`:''}
+    ${nuc && powers.length?`<div style="margin-top:10px;border-top:1px solid var(--border);padding-top:8px"><b style="color:#e8fbff">📜 Arms control</b> <span style="font-size:11.5px;color:var(--text3)">freeze both arsenals; partners rarely strike each other</span>
+      ${powers.slice(0,10).map(c=>{ const t=T[c.id]; return `<div style="display:grid;grid-template-columns:20px 1fr auto;gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid var(--border)">
+        <span>${c.flag}</span><span>${c.name} <span style="color:var(--text3)">· ${fmtNum(c.nukes||0)} ICBMs · relations ${Math.round(c.rels[p.id]??50)}</span>${t?' <b style="color:var(--green)">· treaty</b>':''}</span>
+        <span style="display:flex;gap:4px">${t?`<button class="eab success" style="font-size:11px;padding:2px 6px" onclick="armsCut(${c.id})">Cut 25%</button><button class="eab danger" style="font-size:11px;padding:2px 6px" onclick="leaveArmsTreaty(${c.id})">Leave</button>`
+          :`<button class="eab" style="font-size:11px;padding:2px 6px" ${p.wars.has(c.id)?'disabled':''} onclick="proposeArmsTreaty(${c.id})">Propose treaty</button>`}</span></div>`; }).join('')}</div>`:''}
+  </div>`;
+}
+// Called when an ICBM is launched at someone: automatic retaliation under launch-on-warning
+function launchOnWarning(att, def, retal){
+  const p=G.player; if(retal || def!==p || att===p || p.nukeDoctrine!=='low' || !hasNukes(p) || !att.wars) return;
+  if(p.treasury<ATOMIC.launchCost) return;
+  addEv('w','🚨 Launch on Warning',`Incoming ICBM from ${att.name} detected: your doctrine fires one back automatically.`);
+  setTimeout(()=>nuclearStrike(p, att, false, null, true), 900);
+}
+
+INTEL_OPS.push(...CYBER_OPS);
+
 // Weekly war simulation + AI peace-seeking
 function tickWars(){ const g=tickWarsGen(); while(!g.next().done){} }
 function* tickWarsGen(){
@@ -17240,6 +17658,9 @@ function* tickWarsGen(){
   });
   for(const w of [...G.wars]){ yield;
     const a=CTRY[w.a], b=CTRY[w.b]; if(!a||!b||!a.wars.has(b.id)) continue;
+    warDailyFx(w);                                   // fronts creep, strategies wear the other side down
+    if(a===p) aiCyberStrike(b,p); else if(b===p) aiCyberStrike(a,p);
+    if(!a.wars.has(b.id)) continue;
     // AI armies march like yours: the first offensive lands only after the real route time (overland / by sea),
     // then one a month. The army sets off visibly on the map before each offensive.
     const att0 = (a.mil_strength||0)>=(b.mil_strength||0) ? a : b, def0 = att0===a ? b : a;
@@ -17290,7 +17711,7 @@ function resolveDefeat(att, def){
   // One lost battle rarely settles a war: the loser fights on (and may sue for peace) until its army
   // is broken or it has lost three battles (two if hopelessly outmatched). Wars run for months, not weeks.
   const wins = att.battleWins[def.id];
-  const decisive = broken || wins>=3 || (crushing && wins>=2);
+  const decisive = broken || wins>=3 || (crushing && wins>=2) || frontFor(att,def)>=FRONT.aiDecisive;
   if(!decisive){ if(Math.random()<0.12) settlePeace(att, def, 0.05); return; }
   const conquest = hostile && (broken || crushing) && Math.random() < (att.ai===1 ? 0.28 : 0.14) * (neighbour ? 1 : 0.3);
   if(conquest) annexTerritory(att, def);
@@ -19110,6 +19531,7 @@ async function loadGame(slot, fromObj){
     CLIST.forEach(c=>{ if(!c.relBase) return; CLIST.forEach(o=>{ if(c===o) return; const cap=rivalCap(c,o);
       if(cap<50 && !c.allies.has(o.id) && (c.relBase[o.id]??50)>cap) c.relBase[o.id]=cap; }); }); }
   if(!CLIST.some(x=>x.nukes0!=null)) seedNuclear();   // saves from before nuclear weapons existed
+  seedABM();                                           // saves from before missile defence
   setTimeout(maybePromptLaunchCodes, 1500);
   G._crisisQueue=[]; G._pendingUN=null;
   ['crisis-popup','month-review','un-lobby','un-vote-modal','peace-offer'].forEach(id=>document.getElementById(id)?.remove());
@@ -19487,7 +19909,7 @@ document.addEventListener('DOMContentLoaded', mobileSetup);
 // ═══ ANDROID APP: version stamp and self-update ═══
 // The same page runs on claude.ai and inside the Android app (window.AtlasApp). In the app it checks the
 // update server on start (and from the menu), downloads a newer game file and offers to restart into it.
-const ATLAS_BUILD = 212;
+const ATLAS_BUILD = 213;
 // ── PC / Mac app: the game's own website (GitHub Pages) installs as a desktop app from Chrome or Edge ──
 const IS_WEBAPP = /\.github\.io$/i.test(location.hostname);
 const IS_INSTALLED = (()=>{ try{ return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches; }catch(e){ return false; } })();
