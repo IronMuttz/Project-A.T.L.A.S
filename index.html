@@ -9658,7 +9658,7 @@ function pauseForModal(){
 }
 function resumeFromModal(){
   // Only resume if no blocking modals are still open
-  const blockingModals = ['gift-terr-modal','pact-call','liberate-modal','lc-wrap','nuke-modal','diplo-req','disband-modal','imf-offer','aid-all-modal','aid-modal','proxy-modal','tips-modal','save-modal','un-lobby','peace-offer','conquest-modal','annex-mgmt-modal','deploy-modal','evov','ministry-modal','infra-modal','refugee-modal','terms-modal','disaster-modal','health-modal','wb-loan-modal','loan-give-modal','crisis-popup','un-vote-modal','month-review','hdv-offer'];
+  const blockingModals = ['gift-terr-modal','pact-call','liberate-modal','lc-wrap','nuke-modal','diplo-req','disband-modal','imf-offer','aid-all-modal','aid-modal','proxy-modal','tips-modal','save-modal','un-lobby','peace-offer','conquest-modal','annex-mgmt-modal','deploy-modal','evov','ministry-modal','infra-modal','refugee-modal','terms-modal','union-modal','ult-reply','disaster-modal','health-modal','wb-loan-modal','loan-give-modal','crisis-popup','un-vote-modal','month-review','hdv-offer'];
   const anyOpen = blockingModals.some(id=>{
     const el = document.getElementById(id);
     return el && (el.style.display !== 'none') && (el.offsetParent !== null || el.style.position === 'fixed');
@@ -11566,6 +11566,7 @@ function renderNation(){
       </div>
     </div>
     ${!isP ? leaderCardHTML(c) : ''}
+    ${!isP ? unionButtonsHTML(c) : ''}
     <div class="sg">
       <div class="sg-i"><div class="sg-l">GDP ${gdpArrow(c)}</div><div class="sg-v" style="font-size:var(--fs-lg);">$${fmtM(c.gdp)}</div></div>
       ${(()=>{ const ap=annexedStates.reduce((s,t)=>s+(t.pop||0),0); return `<div class="sg-i" ${ap>0.5?`title="${Math.round(c.pop).toLocaleString()}M at home + ${Math.round(ap).toLocaleString()}M in annexed lands"`:''}><div class="sg-l">Population</div><div class="sg-v" style="font-size:var(--fs-lg);">${fmtPeopleM(c.pop+ap)}</div>${ap>0.5?`<div style="font-size:var(--fs-xs);color:var(--text3);font-family:'IBM Plex Sans Condensed',sans-serif;">incl. ${Math.round(ap).toLocaleString()}M annexed</div>`:''}</div>`; })()}
@@ -16894,10 +16895,10 @@ function suppressNation(targetId, suppress){
   topbarUpdate();
 }
 
-function annexCountry(targetId){
+function annexCountry(targetId, how){
   const p=G.player, c=CTRY[targetId]; if(!p||!c) return;
-  annexTerritory(p,c);
-  addEv('d','🏴 Annexed!',`${c.flag}${c.name} is yours: full control of its resources, factories and stockpiles. Its budget now runs through your treasury — keep it happy or face revolution.`);
+  annexTerritory(p,c,how);
+  if(!how) addEv('d','🏴 Annexed!',`${c.flag}${c.name} is yours: full control of its resources, factories and stockpiles. Its budget now runs through your treasury — keep it happy or face revolution.`);
   topbarUpdate(); renderDiplo(); renderUN();
   if(document.getElementById('lp-govern')?.classList.contains('on')) renderGovPanelInline();
 }
@@ -17993,6 +17994,162 @@ function renderBlocExtras(p){
   </div>`;
 }
 
+// ═══ JOINING YOUR STATE — a peaceful union (their people vote in a referendum), or an ultimatum backed by your
+// army and arsenal. Small, friendly, poorer or unstable states join more readily; powers and nuclear states rarely. ═══
+const UNION_RETRY = 365, ULTIMATUM_RETRY = 180;
+function unionEligible(c){
+  const p=G.player;
+  if(!p || !c || c===p || c.annexedBy || p.annexedBy) return 'not possible';
+  if(c.vassalOf && c.vassalOf!==p.abbr) return `it answers to ${CLIST.find(x=>x.abbr===c.vassalOf)?.name||'another power'}`;
+  return '';
+}
+const _sig = x => 1/(1+Math.exp(-x));
+function unionFactors(c){
+  const p=G.player, f=[];
+  const add=(v,t)=>{ if(Math.abs(v)>=0.05) f.push([v,t]); };
+  const rel=(c.rels[p.id]??50)+trustOf(c)/2;
+  add((rel-72)/11, `relations ${Math.round(c.rels[p.id]??50)}${Math.abs(trustOf(c))>=3?`, trust ${trustOf(c)>0?'+':''}${Math.round(trustOf(c))}`:''}`);
+  add(Math.max(-1.5, Math.min(1.5, Math.log10(Math.max(0.05,gdppc(p))/Math.max(0.05,gdppc(c)))*1.3)), gdppc(p)>=gdppc(c)?'you are richer per person':'they are richer per person');
+  add(Math.max(-1.5, Math.min(1, Math.log10(Math.max(1,effectiveGDP(p))/Math.max(1,c.gdp))*0.45)), effectiveGDP(p)>=c.gdp?'your economy is bigger':'their economy is bigger');
+  if(c.pop>p.pop) add(-1.5,'they outnumber you');
+  if(c.region===p.region) add(0.6,'same region');
+  if(c.religion && c.religion===p.religion) add(0.5,'shared faith');
+  const bl=sharedCoalitions(c,p).length; if(bl) add(bl*0.3,`${bl} shared bloc${bl>1?'s':''}`);
+  if(c.vassalOf===p.abbr) add(2.2,'already your vassal');
+  add(Math.max(-0.6, Math.min(1.2, (50-(c.stability??50))/40 + (40-(c.happiness??50))/60)), (c.stability??50)<45||(c.happiness??50)<35?'unstable at home':'stable at home');
+  if(leaderHas(c,'nationalist')) add(-1.2,'nationalist leader');
+  if(leaderHas(c,'dove')) add(0.3,'conciliatory leader');
+  if(G.un?.p5?.includes(c.abbr)) add(-2.5,'permanent Security Council member');
+  if(hasNukes(c)) add(-1,'nuclear power');
+  if(p.wars?.has(c.id)) add(-3,'at war with you');
+  if((p.infamy||0)>20) add(-Math.min(1.5,(p.infamy-20)/40),'your infamy');
+  return f;
+}
+function unionChance(c){ if(unionEligible(c)) return 0; return Math.max(0.01, Math.min(0.9, _sig(-1.2 + unionFactors(c).reduce((s,[v])=>s+v,0)))); }
+function ultimatumFactors(c){
+  const p=G.player, f=[], add=(v,t)=>{ if(Math.abs(v)>=0.05) f.push([v,t]); };
+  const allies=defendersOf(c,p).slice(0,4).reduce((s,{o})=>s+(o.mil_strength||0)*0.6,0);
+  const ratio=(p.mil_strength||0)/Math.max(1,(c.mil_strength||0)+allies);
+  add(Math.max(-3, Math.min(2.5, Math.log2(Math.max(0.01,ratio))*0.7-2)), `your forces are ${ratio>=1?ratio.toFixed(1)+'×':'only '+ratio.toFixed(2)+'×'} theirs${allies?' and their allies\'':''}`);
+  if(hasNukes(p) && !hasNukes(c)) add(Math.min(1.4, 0.6+Math.log10(1+(p.nukes||0))*0.3), `your ${fmtNum(p.nukes)} ICBMs, and they have none`);
+  if(hasNukes(c)) add(hasNukes(p)? Math.max(-3,Math.min(0.5, Math.log10((p.nukes+1)/(c.nukes+1))*0.6))-2 : -3.5, 'they have nuclear weapons');
+  if(allies) add(-0.4,'allies sworn to defend them');
+  add(Math.max(-0.5, Math.min(1, (50-(c.stability??50))/40)), (c.stability??50)<45?'shaky government':'firm government');
+  if(leaderHas(c,'hawk')||leaderHas(c,'nationalist')) add(-1,'defiant leader');
+  if(leaderHas(c,'dove')) add(0.4,'leader avoids war');
+  if(c.vassalOf===p.abbr) add(1.5,'already your vassal');
+  if(G.un?.p5?.includes(c.abbr)) add(-2,'permanent Security Council member');
+  return f;
+}
+function ultimatumChance(c){ if(unionEligible(c)) return 0; return Math.max(0.01, Math.min(0.75, _sig(-3 + ultimatumFactors(c).reduce((s,[v])=>s+v,0)))); }   // few states sign away their sovereignty
+
+function openUnionModal(id){
+  const p=G.player, c=CTRY[id]; if(!p||!c) return;
+  const no=unionEligible(c); if(no){ addEv('w','🤝 Union',`${c.name} cannot join you: ${no}.`); return; }
+  document.getElementById('union-modal')?.remove(); pauseForModal();
+  const M=document.createElement('div'); M.id='union-modal'; M.dataset.cid=id;
+  M.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:9400;display:flex;align-items:center;justify-content:center;';
+  M.addEventListener('click',e=>{ if(e.target===M){ M.remove(); resumeFromModal(); } });
+  const uc=unionChance(c), oc=ultimatumChance(c), uf=unionFactors(c), of=ultimatumFactors(c);
+  const uLeft=Math.max(0,(c._unionAsk??-1e9)+UNION_RETRY-G.totalDays), oLeft=Math.max(0,(c._ultAsk??-1e9)+ULTIMATUM_RETRY-G.totalDays);
+  const reasons=F=>F.sort((a,b)=>Math.abs(b[0])-Math.abs(a[0])).slice(0,5).map(([v,t])=>`<span style="color:${v>0?'var(--green)':'var(--red2)'}">${v>0?'▲':'▼'} ${t}</span>`).join('<br>');
+  const pc=v=>`<b style="color:${v>=0.5?'var(--green)':v>=0.2?'var(--gold)':'var(--red2)'}">${Math.round(v*100)}%</b>`;
+  M.innerHTML=`<div style="background:var(--bg2);border:1px solid var(--border2);border-radius:6px;width:520px;max-width:96vw;max-height:88vh;overflow-y:auto;box-shadow:0 8px 40px rgba(0,0,0,.8)">
+    <div style="padding:14px 18px 10px;border-bottom:1px solid var(--border2);background:linear-gradient(135deg,rgba(64,160,224,.12),transparent)">
+      <div style="font-size:var(--fs-xs);color:var(--text3);text-transform:uppercase;letter-spacing:.12em">Bring into your state</div>
+      <div style="font-family:'IBM Plex Sans Condensed',sans-serif;font-size:var(--fs-xl);color:var(--gold);font-weight:700">${c.flag} ${c.name} → ${p.flag} ${p.name}</div>
+      <div style="font-size:var(--fs-xs);color:var(--text2);margin-top:3px">${fmtPeopleM(c.pop)} people · GDP ${fmtShort(c.gdp)} · military ${fmtNum(c.mil_strength||0)}${hasNukes(c)?` · ☢️ ${fmtNum(c.nukes)} ICBMs`:''} · led by ${leaderFull(c)}</div>
+    </div>
+    <div style="padding:12px 18px">
+      <div style="border:1px solid var(--teal2);border-radius:5px;padding:10px 12px;margin-bottom:10px;background:var(--bg3)">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><b style="color:var(--teal);font-size:var(--fs-md)">🤝 Propose a Union</b><span style="font-size:var(--fs-sm)">Referendum passes: ${pc(uc)}</span></div>
+        <div style="font-size:var(--fs-xs);color:var(--text2);margin:4px 0 6px">Invite ${c.name} to join ${p.name} of its own free will. Its people vote. If they say yes, the land, people, industry and treasury become yours <b>with no infamy</b>, and the new province starts out happy. If they say no, relations dip and you can ask again in a year.</div>
+        <div style="font-size:var(--fs-xs);line-height:1.5">${reasons(uf)}</div>
+        <button class="eab success" style="width:100%;margin-top:8px" ${uLeft?'disabled':''} onclick="proposeUnion(${c.id})">${uLeft?`They voted no: ask again in ${uLeft} days`:`🗳️ Hold the referendum`}</button>
+      </div>
+      <div style="border:1px solid var(--red2);border-radius:5px;padding:10px 12px;background:rgba(255,77,94,.05)">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><b style="color:var(--red2);font-size:var(--fs-md)">⚠️ Issue an Ultimatum</b><span style="font-size:var(--fs-sm)">They submit: ${pc(oc)}</span></div>
+        <div style="font-size:var(--fs-xs);color:var(--text2);margin:4px 0 6px">Demand that ${c.name} give up its sovereignty and join you, or face your armies${hasNukes(p)?' and your nuclear arsenal':''}. A huge army and many ICBMs can frighten leaders into submitting; a nuclear-armed state almost never will. Submission costs you <b>+${INFAMY.annex+10} infamy</b> and the world's anger, and the province starts out resentful. Some leaders offer to become your vassal instead. If they refuse, you choose: invade, or back down and lose face.</div>
+        <div style="font-size:var(--fs-xs);line-height:1.5">${reasons(of)}</div>
+        <button class="eab danger" style="width:100%;margin-top:8px" ${oLeft||p.wars?.has(c.id)?'disabled':''} onclick="issueUltimatum(${c.id})">${p.wars?.has(c.id)?'At war: use Peace Terms instead':oLeft?`Ultimatum refused: wait ${oLeft} days`:`⚠️ Deliver the ultimatum`}</button>
+      </div>
+      <button class="eab" style="width:100%;margin-top:10px" onclick="document.getElementById('union-modal')?.remove();resumeFromModal();">Close</button>
+    </div></div>`;
+  document.body.appendChild(M);
+}
+function unionRefresh(id){ try{ renderNation(); renderDiplo(); colorMap(); topbarUpdate(); if(isMob()&&document.getElementById('csheet')?.dataset.cid==String(id)) showCountrySheet(id); }catch(e){} }
+function proposeUnion(id){
+  const p=G.player, c=CTRY[id]; if(!p||!c||unionEligible(c)) return;
+  document.getElementById('union-modal')?.remove(); resumeFromModal();
+  const ch=unionChance(c), yes=Math.random()<ch, vote=Math.round(Math.max(5,Math.min(95, 50+(_sig(Math.log(ch/(1-ch))+ (yes?0.4:-0.4))-0.5)*60)));
+  if(yes){
+    const pop=c.pop;
+    annexCountry(c.id,'union');
+    remember(c,'regime',10,`we chose to join you (${G.year})`);
+    addEv('d','🤝 Union Approved',`${c.flag}${c.name} voted ${vote}% in favour of joining ${p.name}. ${fmtPeopleM(pop)} new citizens, no infamy, and a happy new province.`);
+    if(document.getElementById('lp-govern')?.classList.contains('on')) renderGovPanelInline();
+  } else {
+    c._unionAsk=G.totalDays; relShift(c,p,-5);
+    addWorldEv('i','🗳️ Referendum',`${c.flag}${c.name} votes against joining ${p.flag}${p.name} (${vote}% yes).`,c.flag,'🗳️');
+    addEv('w','🗳️ Union Rejected',`${c.name}'s referendum failed with ${vote}% yes. Relations −5. Improve relations and trust, then ask again in a year.`);
+  }
+  unionRefresh(id);
+}
+function issueUltimatum(id){
+  const p=G.player, c=CTRY[id]; if(!p||!c||unionEligible(c)||p.wars?.has(c.id)) return;
+  document.getElementById('union-modal')?.remove(); resumeFromModal();
+  const ch=ultimatumChance(c), r=Math.random();
+  c._ultAsk=G.totalDays; markAggression(p); p.infamy=(p.infamy||0)+5;
+  addWorldEv('w','⚠️ Ultimatum',`${p.flag}${p.name} demands that ${c.flag}${c.name} surrender its sovereignty.`,p.flag,'⚠️');
+  if(r<ch){
+    annexCountry(c.id,'coerced');
+    remember(c,'betrayal',-12,`you forced us to submit (${G.year})`);
+    addEv('w','🏳️ They Submitted',`${leaderFull(c)} gave in: ${c.flag}${c.name} is now part of ${p.name}. The world is alarmed (+${INFAMY.annex+10} infamy), and the new province is resentful: keep it happy or it will revolt.`);
+    if(Math.random()<0.4){ const P=getUNCouncil().filter(m=>m.permanent && m.c!==p && (m.c.rels[p.id]??50)<45).map(m=>m.c)[0];
+      if(P) setTimeout(()=>{ try{ proposeUNResolution('sanctions', p.id, P, 2); }catch(e){} }, 600); }
+  } else if(r<ch+0.22 && !c.vassalOf){
+    showUltimatumReply(c.id,'vassal');
+  } else {
+    c.rels[p.id]=Math.min(c.rels[p.id]??50, 5); remember(c,'war',-15,`you threatened us with invasion (${G.year})`);
+    defendersOf(c,p).slice(0,4).forEach(({o})=>relShift(o,p,-6));
+    showUltimatumReply(c.id,'refuse');
+  }
+  unionRefresh(id);
+}
+function showUltimatumReply(id, kind){
+  const p=G.player, c=CTRY[id]; if(!p||!c) return;
+  document.getElementById('ult-reply')?.remove(); pauseForModal();
+  const M=document.createElement('div'); M.id='ult-reply';
+  M.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:9450;display:flex;align-items:center;justify-content:center;';
+  const vass=kind==='vassal';
+  M.innerHTML=`<div style="background:var(--bg2);border:1px solid ${vass?'var(--gold)':'var(--red2)'};border-radius:6px;width:440px;max-width:94vw;padding:16px 18px;box-shadow:0 8px 40px rgba(0,0,0,.8)">
+    <div style="font-size:var(--fs-xs);color:var(--text3);text-transform:uppercase;letter-spacing:.12em">${c.flag} ${c.name} replies</div>
+    <div style="font-family:'IBM Plex Sans Condensed',sans-serif;font-size:var(--fs-xl);color:${vass?'var(--gold)':'var(--red2)'};font-weight:700;margin:4px 0">${vass?'"We will not disappear, but we will bow."':'"Never. Come and take it."'}</div>
+    <div style="font-size:var(--fs-sm);color:var(--text2);margin-bottom:12px">${vass?`${leaderFull(c)} refuses to give up ${c.name}'s name and flag, but offers to become your vassal: tribute every month and its UN vote.`:`${leaderFull(c)} rejects your ultimatum${defendersOf(c,p).length?' and calls on its allies':''}. The world is watching what you do next.`}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">${vass
+      ?`<button class="eab gold" style="flex:1" onclick="answerUltimatumReply(${id},'vassal')">⛓️ Accept vassalage</button><button class="eab danger" style="flex:1" onclick="answerUltimatumReply(${id},'invade')">⚔️ Not enough: invade</button>`
+      :`<button class="eab danger" style="flex:1" onclick="answerUltimatumReply(${id},'invade')">⚔️ Invade</button><button class="eab" style="flex:1" onclick="answerUltimatumReply(${id},'back')">🏳️ Back down (approval −5)</button>`}</div>
+  </div>`;
+  document.body.appendChild(M);
+}
+function answerUltimatumReply(id, how){
+  const p=G.player, c=CTRY[id]; document.getElementById('ult-reply')?.remove(); resumeFromModal(); if(!p||!c) return;
+  if(how==='vassal'){ p.infamy=(p.infamy||0)+8; worldReacts(p,c,5); vassalizeCountry(c.id); }
+  else if(how==='invade'){ declareWar(p,c,true); }
+  else { p.eventModifier=(p.eventModifier||0)-5; p.appr=Math.max(0,(p.appr||50)-5); relShift(c,p,5);
+    addEv('w','🏳️ Backed Down',`You stood down after ${c.name} called your bluff. Approval −5 at home; ${c.name} breathes easier.`);
+    addWorldEv('i','🏳️ Ultimatum Withdrawn',`${p.flag}${p.name} backs down from its ultimatum to ${c.flag}${c.name}.`,c.flag,'🏳️'); }
+  unionRefresh(id);
+}
+function unionButtonsHTML(c){
+  const p=G.player; if(!p || !c || c===p || unionEligible(c)) return '';
+  const uc=unionChance(c), oc=ultimatumChance(c), col=v=>v>=0.5?'var(--green)':v>=0.2?'var(--gold)':'var(--red2)';
+  return `<div style="display:flex;gap:6px;margin:-2px 0 9px;flex-wrap:wrap">
+    <button class="eab success" style="flex:1;min-width:130px" onclick="openUnionModal(${c.id})" title="Invite ${mEsc(c.name)} to join ${mEsc(p.name)} through a referendum">🤝 Propose Union <span style="color:${col(uc)}">${Math.round(uc*100)}%</span></button>
+    <button class="eab danger" style="flex:1;min-width:130px" onclick="openUnionModal(${c.id})" title="Demand they join you or face your military">⚠️ Ultimatum <span style="color:${col(oc)}">${Math.round(oc*100)}%</span></button>
+  </div>`;
+}
+
 // Weekly war simulation + AI peace-seeking
 function tickWars(){ const g=tickWarsGen(); while(!g.next().done){} }
 function* tickWarsGen(){
@@ -18101,7 +18258,7 @@ function freeOrphanVassals(){
 }
 
 // ── ANNEXATION (any country) ──
-function annexTerritory(X, c){
+function annexTerritory(X, c, how){        // how: undefined (conquest), 'union' (they voted to join), 'coerced' (ultimatum)
   const justified = (G.wars||[]).some(w=>w.a===c.id && w.b===X.id);   // they started it
   c.annexedBy=X.abbr; c.vassalOf=null; c.unMember=false; c.revolution=false; c.suppressed=false;
   c.annexedOn=fmtDate();
@@ -18120,12 +18277,15 @@ function annexTerritory(X, c){
   Object.keys(c.nr_stock||{}).forEach(k=>{ X.nr_stock[k]=(X.nr_stock[k]||0)+(c.nr_stock[k]||0); c.nr_stock[k]=0; });
   Object.keys(c.gd_stock||{}).forEach(k=>{ X.gd_stock[k]=(X.gd_stock[k]||0)+(c.gd_stock[k]||0); c.gd_stock[k]=0; });
   X.treasury += Math.max(0,c.treasury); c.treasury=0;
-  c.happiness = Math.max(5,(c.happiness||50)-20);           // occupation shock
+  c.happiness = how==='union' ? Math.min(100,Math.max(55,(c.happiness||50)+15)) : Math.max(5,(c.happiness||50)-(how==='coerced'?25:20));   // joined willingly, or occupation shock
   if(c.wars.has(X.id)) endWar(X,c);
   [...c.wars].forEach(id=>{ const o=CTRY[id]; if(o) endWar(c,o); });
-  if(justified){ if(X===G.player) addEv('d','⚖️ Justified Conquest',`${c.name} declared war on you, so annexing it carries no infamy and no world backlash.`); }
-  else { X.infamy=(X.infamy||0)+INFAMY.annex; worldReacts(X, c, 12); }
-  addWorldEv('w','🏴 Annexation',`${X.flag}${X.name} annexes ${c.flag}${c.name}!`,X.flag,'🏴');
+  if(how==='union'){ /* a free vote: no infamy, no backlash */ }
+  else if(justified){ if(X===G.player) addEv('d','⚖️ Justified Conquest',`${c.name} declared war on you, so annexing it carries no infamy and no world backlash.`); }
+  else { X.infamy=(X.infamy||0)+INFAMY.annex+(how==='coerced'?10:0); worldReacts(X, c, how==='coerced'?16:12); }
+  if(how==='union') addWorldEv('d','🤝 Union',`${c.flag}${c.name} votes to join ${X.flag}${X.name}.`,c.flag,'🤝');
+  else if(how==='coerced') addWorldEv('w','🏳️ Forced Union',`Under threat of invasion, ${c.flag}${c.name} submits to ${X.flag}${X.name}.`,X.flag,'🏳️');
+  else addWorldEv('w','🏴 Annexation',`${X.flag}${X.name} annexes ${c.flag}${c.name}!`,X.flag,'🏴');
   refreshTerritoryCache();
   pruneCoalitions();
   if(G._labelFeats) computeLabelCentroids();   // owner's name now spans the new land
@@ -20129,7 +20289,7 @@ function showCountrySheet(id){
     const intel=csBtn('🕵️','INTEL',`G.intelTargetId=${c.id};mobGo('intel')`);
     const aid=csBtn('🎁','AID',`playerProvideAid(${c.id})`);
     if(c.vassalOf===p.abbr){
-      acts=aid+csBtn('📋','DETAILS',`selCtry(${c.id})`)+intel;
+      acts=aid+csBtn('🤝','JOIN US',`openUnionModal(${c.id})`,'ok')+csBtn('📋','DETAILS',`selCtry(${c.id})`)+intel;
     } else if(c.vassalOf && !atWar){
       acts=aid+csBtn('⚔️','WAR',`pDiplo(${c.id},'war')`,'war')+intel+csBtn('📋','DETAILS',`selCtry(${c.id})`);
     } else if(atWar){
@@ -20150,7 +20310,7 @@ function showCountrySheet(id){
       else if(isAlly) ally=pend('pact')?csBtn('✉️','ENVOY','','',true):(c.rels[p.id]??50)>=PACT_MIN_REL?csBtn('🛡️','PACT',`embassyAction('${c.abbr}','pact');setTimeout(()=>${rr()},50)`):csBtn('🛡️','PACT','','',true,`Their relations must reach ${PACT_MIN_REL}`);
       else ally=pend('ally')?csBtn('✉️','ENVOY','','',true):csBtn('🤝','ALLY',`embassyAction('${c.abbr}','ally');setTimeout(()=>${rr()},50)`);
       const war=csBtn('⚔️','WAR',`mobConfirmWar(${c.id})`,'war');
-      acts=trade+aid+ally+csBtn('📞','CALL',`callLeader(${c.id})`)+intel+war;
+      acts=trade+aid+ally+csBtn('📞','CALL',`callLeader(${c.id})`)+intel+csBtn('🤝','JOIN US',`openUnionModal(${c.id})`,'',false,'Propose a union or issue an ultimatum')+war;
     }
   }
   s.innerHTML=`<div class="msh-grab"></div>
@@ -20270,7 +20430,7 @@ document.addEventListener('DOMContentLoaded', mobileSetup);
 // ═══ ANDROID APP: version stamp and self-update ═══
 // The same page runs on claude.ai and inside the Android app (window.AtlasApp). In the app it checks the
 // update server on start (and from the menu), downloads a newer game file and offers to restart into it.
-const ATLAS_BUILD = 216;
+const ATLAS_BUILD = 217;
 // ── PC / Mac app: the game's own website (GitHub Pages) installs as a desktop app from Chrome or Edge ──
 const IS_WEBAPP = /\.github\.io$/i.test(location.hostname);
 const IS_INSTALLED = (()=>{ try{ return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches; }catch(e){ return false; } })();

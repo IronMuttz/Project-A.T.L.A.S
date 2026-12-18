@@ -1,7 +1,7 @@
 {
-  "version": 216,
+  "version": 217,
   "file": "index.html",
   "minApp": 1,
   "apk": "https://github.com/IronMuttz/Project-A.T.L.A.S/raw/main/ATLAS.apk",
-  "notes": "v216: More population data on the State tab. Ages: children, youth, working age and elderly, with median age and how many dependants each working-age adult supports. Work & study: students (and how many are at university), professionals, industrial, farm and service workers, the unemployed and the unemployment rate, retirees, under-25s, military personnel, high-net-worth and ultra-high-net-worth individuals, and billionaires. They all respond to your choices: schools and universities raise student numbers, education, research and data centres grow professionals, factories add industrial jobs and cut unemployment, better health means more people live to old age, and a big industrial economy creates more of the very rich."
+  "notes": "v217: Bring other countries into your state. Select a country to see two new options. 🤝 Propose Union: they hold a referendum on joining you. Good relations and trust, being richer and bigger, a shared region and faith, shared blocs, and a shaky government at home all help. If they vote yes, you gain their land, people, industry and treasury with no infamy, and the new province starts out happy. ⚠️ Ultimatum: demand they join you or face your armies. A massive military and a large nuclear arsenal can frighten leaders into submitting, but nuclear-armed states almost never do. Submission costs infamy and the province starts out resentful. Some leaders offer to become your vassal instead; if they refuse, you choose to invade or back down. The odds and the reasons behind them are shown before you decide. On phones, use JOIN US in the country sheet."
 }
