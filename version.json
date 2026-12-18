@@ -1,7 +1,7 @@
 {
-  "version": 217,
+  "version": 218,
   "file": "index.html",
   "minApp": 1,
   "apk": "https://github.com/IronMuttz/Project-A.T.L.A.S/raw/main/ATLAS.apk",
-  "notes": "v217: Bring other countries into your state. Select a country to see two new options. 🤝 Propose Union: they hold a referendum on joining you. Good relations and trust, being richer and bigger, a shared region and faith, shared blocs, and a shaky government at home all help. If they vote yes, you gain their land, people, industry and treasury with no infamy, and the new province starts out happy. ⚠️ Ultimatum: demand they join you or face your armies. A massive military and a large nuclear arsenal can frighten leaders into submitting, but nuclear-armed states almost never do. Submission costs infamy and the province starts out resentful. Some leaders offer to become your vassal instead; if they refuse, you choose to invade or back down. The odds and the reasons behind them are shown before you decide. On phones, use JOIN US in the country sheet."
+  "notes": "v218: Forgive loans. Every loan you've given now has a 🕊️ Forgive button in Finance, and a country that owes you shows \"They owe you…\" with Forgive on its panel (FORGIVE in the phone sheet). Forgiving writes off what is still due. In return you get a big, lasting boost in relations (more than the same money as aid), and the country's stability and happiness rise. Its leader remembers it for years, and other developing countries warm to you. Also: peaceful unions now need real, lasting friendship (trust, vassalage), not just a quick relations boost."
 }
