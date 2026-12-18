@@ -2116,6 +2116,163 @@ const POWER_PLANTS = {
   solar:   { name:'Solar Farm',          ico:'☀️', mw:300,  cost:0.5, desc:'Photovoltaic arrays. Low cost, no fuel needed.',        color:'#f0c040',
     fuel:null, fuelPerDay:0 },
 };
+// ═══ PUBLIC INFRASTRUCTURE — built like power plants. Coverage = buildings ÷ what your population needs;
+// the benefit saturates past full coverage. Upkeep is paid every day and scales with local wages. ═══
+const INFRA = {
+  police:    { name:'Police Station',        ico:'🚓', min:'interior',    cost:0.25, upkeep:0.15, per:1.5,
+               desc:'Patrols, detectives and rapid response. Cuts crime and terror risk, steadies the streets.',
+               fx:s=>`−${Math.round(24*s)} crime · −${Math.round(20*s)}% terror risk · +${(3*s).toFixed(1)}% stability` },
+  fire:      { name:'Fire & Rescue Station', ico:'🚒', min:'interior',    cost:0.18, upkeep:0.12, per:2,
+               desc:'Firefighters, paramedics and search-and-rescue teams. Disasters do far less damage.',
+               fx:s=>`−${Math.round(25*s)}% disaster damage · +${(0.6*s).toFixed(1)}% happiness` },
+  park:      { name:'Public Park',           ico:'🌳', min:'environment', cost:0.10, upkeep:0.05, per:1,
+               desc:'Green space, urban forest and wetlands. Cleaner air, happier and healthier citizens.',
+               fx:s=>`+${Math.round(14*s)} environment · +${(1.5*s).toFixed(1)}% happiness · +${(0.3*s).toFixed(2)}% pop growth` },
+  water:     { name:'Water Treatment Plant', ico:'💧', min:'environment', cost:0.6,  upkeep:0.4,  per:6,
+               desc:'Clean drinking water and sewage treatment. Fewer outbreaks, healthier growth.',
+               fx:s=>`−${Math.round(30*s)}% epidemic damage · +${Math.round(5*s)} environment · +${(0.4*s).toFixed(2)}% pop growth` },
+  airport:   { name:'Airport',               ico:'✈️', min:'transport',   cost:4,    upkeep:2.5,  per:20,
+               desc:'Runways, terminals and air-cargo hubs. Faster airlifts and freight handling, more trade and tourists.',
+               fx:s=>`+${Math.round(60*s)}% air deployment speed · −${(1*s).toFixed(1)} day cargo handling · +${(4*s).toFixed(1)}% trade · +${Math.round(12*s)}% tourists` },
+  spaceport: { name:'Spaceport',             ico:'🚀', min:'transport',   cost:30,   upkeep:18,   max:6,
+               desc:'Orbital and suborbital cargo launch sites. Every spaceport speeds freight to every partner.',
+               fx:s=>`+${Math.round(30*s)}% sea & +${Math.round(20*s)}% land freight speed · +${Math.round(30*s)}% airlift speed · +${(2*s).toFixed(1)}% GDP growth` },
+  datacentre:{ name:'Data Centre',           ico:'🖥️', min:'industry',    cost:2,    upkeep:1.5,  per:12,
+               desc:'Hyperscale compute and fibre backbones. Grows the digital economy and hardens networks against cyber attacks.',
+               fx:s=>`+${(1.2*s).toFixed(1)}% GDP growth · +${(2*s).toFixed(1)}% trade · +${Math.round(15*s)}% counter-intel & cyber defence` },
+};
+const INFRA_KEYS = Object.keys(INFRA);
+const INVEST_UPKEEP_MULT = 4;                    // ministry investments cost this × their listed upkeep, × local wages
+function infraWage(p){ return Math.max(0.15, Math.min(25, gdppc(p)/15)); }          // running costs follow salaries (≈ a share of GDP)
+function investUpkeepMult(p){ return Math.max(1.5, INVEST_UPKEEP_MULT*infraWage(p)); }
+function infraCostScale(p){ return Math.max(0.6, Math.min(5, Math.sqrt(infraWage(p)))); }
+function infraNeed(p, k){ const d=INFRA[k]; return d.max ? d.max : Math.max(1, Math.round((p.pop||1)/d.per)); }
+function infraCount(p, k){ return p?.infra?.[k]||0; }
+function infraCov(p, k){ return infraCount(p,k)/infraNeed(p,k); }
+// 0 → 1: 50% coverage gives ~55% of the benefit, 100% gives ~80%, 150% ~91%. Spaceports add linearly.
+function infraSat(p, k){ if(!p?.infra) return 0; const c=Math.min(2, infraCov(p,k)); return INFRA[k].max ? Math.min(1,c) : 1-Math.exp(-1.6*c); }
+function infraCostEach(p, k){ return INFRA[k].cost*infraCostScale(p); }               // $B
+function infraUpkeepEach(p, k){ return INFRA[k].upkeep*infraWage(p)/1000; }         // $B per day
+function infraUpkeepDaily(p){ if(!p?.infra) return 0; let s=0; INFRA_KEYS.forEach(k=>{ const n=p.infra[k]||0; if(n) s+=n*infraUpkeepEach(p,k); }); return s; }
+function infraTotal(p){ return p?.infra ? INFRA_KEYS.reduce((s,k)=>s+(p.infra[k]||0),0) : 0; }
+function infraKeysFor(minId){ return INFRA_KEYS.filter(k=>INFRA[k].min===minId); }
+function buildInfra(key, amount){
+  const p=G.player; if(!p) return; const d=INFRA[key]; if(!d) return;
+  if(!p.infra) p.infra={};
+  const cur=p.infra[key]||0;
+  if(amount==='fill') amount=Math.max(0, infraNeed(p,key)-cur);
+  if(d.max) amount=Math.min(amount, d.max-cur);
+  if(amount>0){
+    const cost=infraCostEach(p,key)*amount;
+    if(p.treasury<cost){ addEv('w','⚠️ Funds',`Need ${fmtShort(cost)} for ${amount}× ${d.name}.`); return; }
+    p.treasury-=cost; publicInvest(p, cost, 1);
+    p.infra[key]=cur+amount;
+    addEv('d',`${d.ico} Built`,`${amount}× ${d.name} opened for ${fmtShort(cost)}. Upkeep +${fmtBil(amount*infraUpkeepEach(p,key))}/day.`);
+  } else if(amount<0){
+    if(cur<=0) return;
+    p.infra[key]=Math.max(0, cur+amount);
+    addEv('i',`${d.ico} Closed`,`${Math.min(cur,-amount)}× ${d.name} shut down.`);
+  } else return;
+  p._infraFx=null; p._bud=null;
+  infraRefresh(d.min);
+  topbarUpdate();
+}
+function infraRefresh(minId){
+  if(document.getElementById('infra-modal')) openInfraModal();
+  const mm=document.getElementById('ministry-modal');
+  if(mm){ const sc=mm.querySelector('.mm-scroll, [data-scroll]')||mm.firstElementChild; const top=sc?.scrollTop||0;
+    openMinistryModal(mm.dataset.mid||minId);
+    const n=document.getElementById('ministry-modal'); const sc2=n?.querySelector('.mm-scroll, [data-scroll]')||n?.firstElementChild; if(sc2) sc2.scrollTop=top; }
+  if(document.getElementById('lp-govern')?.classList.contains('on')){ const pane=document.getElementById('lp-govern'); const st=pane.parentElement?.scrollTop||0; renderGovPanelInline(); if(pane.parentElement) pane.parentElement.scrollTop=st; }
+}
+function renderInfraSummary(p){
+  const rows=INFRA_KEYS.map(k=>{ const d=INFRA[k], n=infraCount(p,k), need=infraNeed(p,k), cov=n/need, pct=Math.round(cov*100);
+    const col=cov>=1?'var(--green)':cov>=0.5?'var(--gold)':cov>0?'var(--red2)':'var(--text3)';
+    return `<div style="display:flex;align-items:center;gap:7px;font-size:var(--fs-xs);padding:2px 0;">
+      <span style="width:18px;text-align:center">${d.ico}</span><span style="flex:0 0 42%;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${d.name}</span>
+      <div style="flex:1;height:4px;background:var(--border);border-radius:2px;overflow:hidden"><div style="height:100%;width:${Math.min(100,pct)}%;background:${col}"></div></div>
+      <b style="color:${col};min-width:34px;text-align:right">${d.max?n+'/'+d.max:pct+'%'}</b></div>`; }).join('');
+  return `<div style="background:var(--bg3);border:1px solid var(--border2);border-radius:4px;padding:9px 12px;margin-bottom:5px;">
+    ${rows}
+    <div style="font-size:var(--fs-xs);color:var(--text3);margin-top:4px;">${infraTotal(p).toLocaleString()} buildings · upkeep <b style="color:var(--red2)">${fmtBil(infraUpkeepDaily(p))}/day</b></div>
+    <button class="eab primary" style="width:100%;margin-top:6px;font-size:var(--fs-xs);" onclick="openInfraModal()">🏙️ Build Infrastructure</button>
+  </div>`;
+}
+function openInfraModal(){
+  const p=G.player; if(!p) return;
+  pauseForModal();
+  const old=document.getElementById('infra-modal'); const top=old?.firstElementChild?.scrollTop||0; old?.remove();
+  const modal=document.createElement('div'); modal.id='infra-modal';
+  modal.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.78);z-index:9300;display:flex;align-items:center;justify-content:center;';
+  modal.innerHTML=`<div style="background:var(--bg2);border:1px solid var(--border2);border-radius:6px;width:540px;max-width:96vw;max-height:85vh;overflow-y:auto;box-shadow:0 6px 30px rgba(0,0,0,.7);">
+    <div style="background:rgba(64,160,224,.08);padding:14px 20px 10px;border-bottom:1px solid var(--border2);display:flex;align-items:center;gap:12px;">
+      <span style="font-size:28px">🏙️</span><div style="flex:1"><div style="font-family:'IBM Plex Sans Condensed',sans-serif;font-size:var(--fs-xl);color:var(--gold);font-weight:700;">Public Infrastructure</div>
+      <div style="font-size:var(--fs-xs);color:var(--text3);">Build like power plants. Each type needs a number per head of population; past 100% the gains taper. Upkeep is paid every day and rises with wages.</div></div>
+    </div>
+    <div style="padding:6px 20px 4px;">${renderInfraSection(p, INFRA_KEYS)}</div>
+    <div style="padding:6px 20px 14px;"><button class="eab" style="width:100%;" onclick="document.getElementById('infra-modal')?.remove();resumeFromModal();">Close</button></div>
+  </div>`;
+  modal.addEventListener('click',e=>{ if(e.target===modal){ modal.remove(); resumeFromModal(); } });
+  document.body.appendChild(modal);
+  if(top) modal.firstElementChild.scrollTop=top;
+}
+// Everything the buildings do, cached per game day
+function infraFx(p){
+  if(!p?.infra || !infraTotal(p)) return null;
+  if(p._infraFx && p._infraFxDay===G.totalDays) return p._infraFx;
+  const s=k=>infraSat(p,k);
+  const po=s('police'), fi=s('fire'), pa=s('park'), wa=s('water'), ai=s('airport'), sp=s('spaceport'), dc=s('datacentre');
+  const fx = {
+    crime: 24*po, terror: 0.20*po, stability: 3*po,
+    happiness: 0.6*fi + 1.5*pa + 0.5*po, popGrowth: 0.3*pa + 0.4*wa,
+    disaster: 25*fi + 4*pa, epidemic: 30*wa, env: 14*pa + 5*wa,
+    air: 0.60*ai + 0.30*sp, handling: 1.0*ai + 0.5*sp, sea: 0.30*sp, land: 0.20*sp,
+    trade: 4*ai + 2*dc + 1.5*sp, tourism: 0.12*ai + 0.05*sp, gdp: 2*sp + 1.2*dc, cyber: 0.15*dc,
+    infraIdx: 12*ai + 8*sp + 6*dc + 4*wa,
+  };
+  p._infraFx=fx; p._infraFxDay=G.totalDays;
+  return fx;
+}
+function renderInfraSection(p, keys, title){
+  if(!p.infra) p.infra={};
+  const wage=infraWage(p);
+  const cards=keys.map(k=>{
+    const d=INFRA[k], n=p.infra[k]||0, need=infraNeed(p,k), cov=n/need, sat=infraSat(p,k);
+    const ce=infraCostEach(p,k), ue=infraUpkeepEach(p,k);
+    const gap=Math.max(0, need-n), covPct=Math.round(cov*100);
+    const col=cov>=1?'var(--green)':cov>=0.5?'var(--gold)':'var(--red2)';
+    const can10 = d.max ? Math.min(10, d.max-n) : 10;
+    return `<div style="background:var(--bg3);border:1px solid var(--border2);border-radius:4px;padding:10px 12px;margin-bottom:6px;">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <span style="font-size:22px;">${d.ico}</span>
+        <div style="flex:1;min-width:0;">
+          <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;">
+            <span style="font-size:var(--fs-md);color:var(--gold);font-weight:700;">${d.name}</span>
+            <span style="font-size:var(--fs-sm);color:${col};font-weight:700;white-space:nowrap;">${n.toLocaleString()} / ${need.toLocaleString()} ${d.max?'max':'needed'}</span>
+          </div>
+          <div style="font-size:var(--fs-xs);color:var(--text3);">${d.desc}</div>
+          <div style="height:4px;background:var(--border);border-radius:2px;overflow:hidden;margin:5px 0 4px;"><div style="height:100%;width:${Math.min(100,covPct)}%;background:${col};"></div></div>
+          <div style="font-size:var(--fs-xs);color:var(--teal);">${n?'Now: '+d.fx(sat):'At full coverage: '+d.fx(infraSat({infra:{[k]:need},pop:p.pop},k))}</div>
+          <div style="font-size:var(--fs-xs);color:var(--text2);margin-top:2px;">${fmtShort(ce)} each · upkeep <b style="color:var(--red2)">${fmtBil(ue)}/day</b> each${n?` · running cost <b style="color:var(--red2)">${fmtBil(n*ue)}/day</b>`:''}</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:5px;margin-top:7px;flex-wrap:wrap;">
+        <button class="eab primary" style="font-size:var(--fs-xs);" onclick="buildInfra('${k}',1)" ${d.max&&n>=d.max?'disabled':''}>+ Build (${fmtShort(ce)})</button>
+        ${can10>1?`<button class="eab primary" style="font-size:var(--fs-xs);" onclick="buildInfra('${k}',${can10})">+${can10} (${fmtShort(ce*can10)})</button>`:''}
+        ${gap>1&&!d.max?`<button class="eab primary" style="font-size:var(--fs-xs);" onclick="buildInfra('${k}','fill')">→ 100% (+${gap.toLocaleString()} · ${fmtShort(ce*gap)})</button>`:''}
+        ${n>0?`<button class="eab danger" style="font-size:var(--fs-xs);" onclick="buildInfra('${k}',-1)">− Close</button>`:''}
+        ${n>=10?`<button class="eab danger" style="font-size:var(--fs-xs);" onclick="buildInfra('${k}',-10)">−10</button>`:''}
+      </div>
+    </div>`;
+  }).join('');
+  const up=keys.reduce((s,k)=>s+(p.infra[k]||0)*infraUpkeepEach(p,k),0);
+  return `<div class="infra-sec" style="margin:10px 0 0;">
+    <div style="font-size:var(--fs-xs);text-transform:uppercase;color:var(--text3);letter-spacing:.1em;margin-bottom:8px;">
+      ${title||'🏙️ Public Infrastructure'} &nbsp;·&nbsp; <span style="color:var(--red2)">${fmtBil(up)}/day upkeep</span> &nbsp;·&nbsp; <span style="color:var(--text2)">wage level ×${wage<1?wage.toFixed(2):wage.toFixed(1)}</span>
+    </div>
+    ${cards}
+  </div>`;
+}
 // Each factory consumes 50 MW of power
 const POWER_PER_FACTORY = 50;
 
@@ -2192,9 +2349,7 @@ const MINISTRIES = [
       { id:'roads',      name:'Road Network',         ico:'🛣️', cost:8,  perUnit:'+1% trade, +0.5% build speed, −2% troop & −1.5% land-freight travel time', max:20, maint:0.05, dailyMaint:50000 },
       { id:'railroad',   name:'Railroad',              ico:'🚂', cost:15, perUnit:'+2% GDP, +1% trade, −5% troop & −3% land-freight travel time',            max:15, maint:0.10, dailyMaint:100000 },
       { id:'subway',     name:'Urban Subway',          ico:'🚇', cost:12, perUnit:'+1.5 happiness, +0.5% pop growth, +1% trade',          max:10, maint:0.08, dailyMaint:80000 },
-      { id:'airport',    name:'International Airport', ico:'✈️', cost:30, perUnit:'+4% trade income, −8% troop air travel, −0.25 day cargo handling',          max:5,  maint:0.20, dailyMaint:250000 },
       { id:'port',       name:'Cargo Port',            ico:'⚓', cost:20, perUnit:'+3% trade income, −5% sea-freight travel time',            max:6,  maint:0.12, coastalOnly:true, dailyMaint:150000 },
-      { id:'spaceport',  name:'Space Port',            ico:'🚀', cost:80, perUnit:'+2% GDP, +5% trade, −2% sea-freight travel time',           max:2,  maint:0.50, dailyMaint:500000 },
     ]
   },
   { id:'foreign',   name:'Foreign Minister',      ico:'🌐', color:'#5ad1ff',
@@ -2212,7 +2367,6 @@ const MINISTRIES = [
     bonuses:{ 1:{ stability:2 }, 5:{ stability:3, happiness:1 }, 10:{ stability:4, happiness:2 } },
     desc:'Internal security: policing, counter-terrorism and counter-intelligence.',
     investments:[
-      { id:'police',        name:'Police Stations',        ico:'🚓', cost:4,  perUnit:'−3 crime, +0.2 happiness, −1% terror risk',            max:25, dailyMaint:30000 },
       { id:'counter_terror',name:'Counter-Terror Unit',    ico:'🎯', cost:10, perUnit:'−5% terrorist attack risk, +0.5 stability',            max:10, dailyMaint:90000 },
       { id:'border',        name:'Border Security',        ico:'🛂', cost:8,  perUnit:'−3% terror risk, −1 crime (smuggling)',                max:10, dailyMaint:60000 },
       { id:'intel_hub',     name:'Intelligence Hub',       ico:'📡', cost:15, perUnit:'+6% counter-intelligence vs foreign spies & sabotage; +4% success of your covert ops', max:10, dailyMaint:120000 },
@@ -2246,7 +2400,6 @@ const MINISTRIES = [
     },
     desc:'Manages ecological policy, disaster preparedness and environmental resilience.',
     investments:[
-      { id:'nat_park',  name:'National Park Reserve',  ico:'🏞️', cost:8,  perUnit:'+2% disaster reduction, +1 happiness',       max:15 },
       { id:'flood_wall',name:'Flood Barrier Network',  ico:'🌊', cost:12, perUnit:'+3% disaster reduction (floods/tsunamis)',     max:10 },
       { id:'early_warn',name:'Early Warning System',   ico:'📡', cost:10, perUnit:'+2% disaster reduction, -10% disaster chance', max:8  },
       { id:'clean_nrg', name:'Clean Energy Subsidy',   ico:'☀️', cost:9,  perUnit:'+1% power efficiency, +1% disaster reduction', max:12 },
@@ -2594,6 +2747,14 @@ function ensureMinistries(p){
   if(!p.ministries) p.ministries = {};
   if(!p.powerPlants) p.powerPlants = { thermal:0, solar:0, nuclear:0, hydro:0 };
   if(!p.minInvest) p.minInvest = {};
+  if(!p._infraMig){            // police, airports, spaceports and parks moved from ministry investments to buildable infrastructure
+    p._infraMig = 1; const mi=p.minInvest;
+    const mv=(min,id,key,f)=>{ const n=mi[min]?.[id]||0; if(!n) return; if(!p.infra) p.infra={}; p.infra[key]=(p.infra[key]||0)+f(n); delete mi[min][id]; };
+    mv('interior','police','police',     n=>Math.round(n/25*infraNeed(p,'police')));
+    mv('transport','airport','airport',  n=>Math.max(n, Math.round(n/5*infraNeed(p,'airport'))));
+    mv('transport','spaceport','spaceport', n=>n);
+    mv('environment','nat_park','park',  n=>Math.round(n/15*infraNeed(p,'park')));
+  }
   const region = p.region || 'N.America', abbr = p.abbr;
   // Names already in this cabinet pool, so every candidate gets a different name
   const used = { full:new Set(), last:{} };
@@ -2620,9 +2781,10 @@ function interiorStats(c){
   const ii=c.minInvest?.interior||{}, tier=c.ministries?.interior?.tier||0;
   const ge=FISCAL_2010[c.abbr]?.ge ?? 0, pv=FISCAL_2010[c.abbr]?.pv ?? 0;
   const crime0 = Math.max(10, Math.min(80, 45 - ge*12 - pv*6));
-  const crime = Math.max(5, crime0 - (ii.police||0)*3 - (ii.border||0)*1 - tier*1.2);
-  const terror = Math.max(0.25, 1 - (ii.counter_terror||0)*0.05 - (ii.border||0)*0.03 - (ii.police||0)*0.01 - tier*0.02);
-  const counterIntel = Math.min(0.85, (ii.intel_hub||0)*0.06 + tier*0.025);
+  const fx = infraFx(c);
+  const crime = Math.max(5, crime0 - (fx?.crime||0) - (ii.border||0)*1 - tier*1.2);
+  const terror = Math.max(0.2, 1 - (ii.counter_terror||0)*0.05 - (ii.border||0)*0.03 - (fx?.terror||0) - tier*0.02);
+  const counterIntel = Math.min(0.9, (ii.intel_hub||0)*0.06 + tier*0.025 + (fx?.cyber||0));
   const covert = Math.min(0.5, (ii.intel_hub||0)*0.04 + tier*0.02);
   return { crime, crime0, terror, counterIntel, covert };
 }
@@ -2671,9 +2833,9 @@ function getMinistryBonuses(p){
 
     // Transport infrastructure investments
     const ti = p.minInvest.transport||{};
-    const trade_ti   = Math.min(2, (ti.roads||0)*0.05 + (ti.railroad||0)*0.07 + (ti.subway||0)*0.07 + (ti.airport||0)*0.4 + (ti.port||0)*0.3 + (ti.spaceport||0)*0.5);
+    const trade_ti   = Math.min(2, (ti.roads||0)*0.05 + (ti.railroad||0)*0.07 + (ti.subway||0)*0.07 + (ti.port||0)*0.3);
     const build_ti   = Math.min(2, (ti.roads||0)*0.03 + (ti.railroad||0)*0.07);
-    const gdp_ti     = Math.min(2, (ti.railroad||0)*0.13 + (ti.spaceport||0)*0.5);
+    const gdp_ti     = Math.min(2, (ti.railroad||0)*0.13);
     const happy_ti   = Math.min(2, (ti.subway||0)*0.2);
     const pop_ti     = Math.min(2, (ti.subway||0)*0.07);
     if(trade_ti)  out.tradeIncome=(out.tradeIncome||0)+trade_ti;
@@ -2683,7 +2845,7 @@ function getMinistryBonuses(p){
     if(pop_ti)    out.popGrowth=(out.popGrowth||0)+pop_ti;
 
     // Troop travel speed multiplier (stored for use in deploy calculations)
-    const troopSpeedBonus = (ti.roads||0)*2 + (ti.railroad||0)*5 + (ti.airport||0)*8;
+    const troopSpeedBonus = (ti.roads||0)*2 + (ti.railroad||0)*5 + Math.round((infraFx(p)?.air||0)*100);
     out.troopTravelSpeed = (out.troopTravelSpeed||0) + troopSpeedBonus;
 
     // Sports investments → happiness
@@ -2703,7 +2865,11 @@ function getMinistryBonuses(p){
     // Foreign service: trade missions open doors for exporters
     const fo = p.minInvest.foreign||{};
     if(fo.trade_mission) out.tradeIncome=(out.tradeIncome||0)+Math.min(12,(fo.trade_mission||0)*1.5);
-    // Add more investment effects similarly...
+    // Public infrastructure (police, fire, parks, water, airports, spaceports, data centres)
+    const ix = infraFx(p);
+    if(ix){ const add=(k,v)=>{ if(v) out[k]=(out[k]||0)+Math.round(v*100)/100; };
+      add('happiness',ix.happiness); add('stability',ix.stability); add('popGrowth',ix.popGrowth);
+      add('tradeIncome',ix.trade); add('gdpGrowth',ix.gdp); }
   }
   return out;
 }
@@ -3631,7 +3797,7 @@ function getDisasterEffects(p){
   }
   // Investments: nat_park, flood_wall, early_warn, clean_nrg, reforest
   const ei = p.minInvest?.environment || {};
-  reduction += (ei.nat_park||0)*2 + (ei.flood_wall||0)*3 + (ei.early_warn||0)*2 + (ei.clean_nrg||0)*1 + (ei.reforest||0)*1.5;
+  reduction += (infraFx(p)?.disaster||0) + (ei.flood_wall||0)*3 + (ei.early_warn||0)*2 + (ei.clean_nrg||0)*1 + (ei.reforest||0)*1.5;
   reduction = Math.min(reduction, 80); // cap at 80% reduction
   const scale = 1 - reduction/100;
 
@@ -3865,7 +4031,7 @@ function getHealthEventEffects(p){
     reduction += {1:5, 5:15, 10:28}[tier]||0;
   }
   const hi = p.minInvest?.health||{};
-  reduction += (hi.hospital||0)*2 + (hi.clinic||0)*1.5 + (hi.pharmacy||0)*1 + (hi.research_h||0)*3;
+  reduction += (hi.hospital||0)*2 + (hi.clinic||0)*1.5 + (hi.pharmacy||0)*1 + (hi.research_h||0)*3 + (infraFx(p)?.epidemic||0);
   reduction = Math.min(reduction, 75);
   const scale = 1 - reduction/100;
 
@@ -5256,13 +5422,15 @@ function computeBudgetFresh(p){
 
   // Investment upkeep, split so transport shows as infrastructure
   let infraRaw = 0, infraCount = 0, invRaw = 0, invCount = 0;
+  const upMult = investUpkeepMult(p);
   MINISTRIES.forEach(m=>{
     const inv = p.minInvest?.[m.id] || {};
     (m.investments||[]).forEach(item=>{
       const n = inv[item.id] || 0;
       if(!n || !item.dailyMaint) return;
-      if(m.id === 'transport'){ infraRaw += n*item.dailyMaint; infraCount += n; }
-      else                    { invRaw   += n*item.dailyMaint; invCount   += n; }
+      const up = n*item.dailyMaint*upMult;
+      if(m.id === 'transport'){ infraRaw += up; infraCount += n; }
+      else                    { invRaw   += up; invCount   += n; }
     });
   });
 
@@ -5302,6 +5470,7 @@ function computeBudgetFresh(p){
     military:     (rawMilitaryUpkeep(p)*(warCount>0?ENTERPRISE.warUpkeep:1) + deployedRaw*ENTERPRISE.deployedUpkeep) * (p.fiscal?.milMult ?? 1) / B * (isP && imfActive(p) ? IMF_COND.milSpend : 1),
     infra:        infraRaw / B,
     ministryInv:  invRaw / B,
+    publicInfra:  infraUpkeepDaily(p),                     // police, fire, parks, water, airports, spaceports, data centres
     embassies:    embCost,
     debt:         (p.debt||0) * ((p.fiscal?.rate ?? R.debtAnnual*100)/100) / 365,
     salaries:     Object.values(p.ministries||{}).reduce((s,m)=>s+(R.salaryByTier[m?.tier]||0),0) / B * (isP && imfActive(p) ? IMF_COND.salary : 1),
@@ -5335,7 +5504,7 @@ function computeBudgetFresh(p){
     net: totalIncome - totalExpenses,
     // Memo only — compounds inside the bank, never touches treasury
     bankInterest: (p.stateBank?.balance||0) > 0 ? p.stateBank.balance * R.stateBankAnnual / 365 : 0,
-    counts: { facCount, embCount, warCount, infraCount, invCount,
+    counts: { facCount, embCount, warCount, infraCount, invCount, pubInfra: infraTotal(p),
               disasters:(p.disasters||[]).length, health:(p.healthEvents||[]).length },
   };
 }
@@ -8567,15 +8736,20 @@ function animFrame(ts){
       const tf=Math.min(1, e/FL), t=prog(tf);
       const wob=n=>Math.sin(e*9+n+a.seed)*0.6;                                   // slight turbulence in the smoke
       if(tf<1){
-        // the rest of its path, marked in yellow
+        // the rest of its path: a faint plotted track
         ctx.beginPath(); for(let i=0;i<=16;i++){ const q=P(t+(1-t)*i/16); i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]); }
-        ctx.setLineDash([6,7]); ctx.lineDashOffset=-e*30; ctx.strokeStyle='rgba(255,214,0,.5)'; ctx.lineWidth=1.3; ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset=0;
-        // radiation marker on the target, slowly turning, with time to impact
-        const T=trefoilSprite(), tr=(7+Math.sin(e*6)*0.8)*sz, rot=e*0.6;
-        ctx.beginPath(); ctx.arc(B[0],B[1],tr*2.1+Math.sin(e*6)*2,0,Math.PI*2); ctx.strokeStyle=`rgba(255,212,0,${0.45+0.3*Math.sin(e*6)})`; ctx.lineWidth=1.6; ctx.stroke();
-        ctx.save(); ctx.translate(B[0],B[1]); ctx.rotate(rot); ctx.globalAlpha=0.92; ctx.drawImage(T.c,-tr,-tr,tr*2,tr*2); ctx.restore(); ctx.globalAlpha=1;
-        if(busy<=8){ ctx.font=`700 ${Math.round(Math.min(14,9+sz*1.5))}px "IBM Plex Sans Condensed", sans-serif`; ctx.textAlign='center'; ctx.textBaseline='top'; ctx.fillStyle='#ffd400';
-          outlineText(ctx, `☢ IMPACT ${Math.max(0,FL-e).toFixed(1)}s`, B[0], B[1]+tr*2.3+3); }
+        ctx.setLineDash([2,5]); ctx.strokeStyle='rgba(255,110,90,.38)'; ctx.lineWidth=1; ctx.stroke(); ctx.setLineDash([]);
+        // impact point: a targeting reticle (brackets, cross-hair, thin rings) and time to impact
+        const tr=Math.max(6, 10-tf*4)*sz, blink=(Math.sin(e*7)+1)/2, cx=B[0], cy=B[1];
+        ctx.strokeStyle=`rgba(255,80,70,${0.55+0.35*blink})`; ctx.lineWidth=1.2;
+        ctx.beginPath(); ctx.arc(cx,cy,tr,0,Math.PI*2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(cx,cy,tr*0.32,0,Math.PI*2); ctx.stroke();
+        const g=tr*1.55, L=tr*0.5; ctx.beginPath();
+        [[-1,-1],[1,-1],[1,1],[-1,1]].forEach(([sx,sy])=>{ ctx.moveTo(cx+sx*g, cy+sy*(g-L)); ctx.lineTo(cx+sx*g, cy+sy*g); ctx.lineTo(cx+sx*(g-L), cy+sy*g); });
+        [[1,0],[-1,0],[0,1],[0,-1]].forEach(([dx,dy])=>{ ctx.moveTo(cx+dx*tr*1.15, cy+dy*tr*1.15); ctx.lineTo(cx+dx*tr*1.75, cy+dy*tr*1.75); });
+        ctx.stroke();
+        if(busy<=8){ ctx.font=`600 ${Math.round(Math.min(12,8+sz*1.2))}px "IBM Plex Mono", "IBM Plex Sans Condensed", monospace`; ctx.textAlign='left'; ctx.textBaseline='middle'; ctx.fillStyle='rgba(255,120,105,.95)';
+          outlineText(ctx, `NUC T-${Math.max(0,FL-e).toFixed(1)}`, cx+g+5, cy-g+4, 2.5); }
       }
       // Launch: pad flash + billowing ground plume
       if(e<2.2){ const pa=Math.max(0,1-e/2.2), pr=(6+e*14)*sz;
@@ -8600,20 +8774,27 @@ function animFrame(ts){
         const H=P(t), H2=P(Math.min(1,t+0.01)), ang=Math.atan2(H2[1]-H[1],H2[0]-H[0]);
         const boost=tf<0.35, flick=0.7+Math.random()*0.6;
         ctx.save(); ctx.translate(H[0],H[1]); ctx.rotate(ang);
-        const S=icbmSprite(), sc=sz*0.62, len=S.L*sc;           // the missile, about 15 px long at world view
-        // radioactive glow around it, pulsing
-        const pul=0.75+0.25*Math.sin(e*9), gl=ctx.createRadialGradient(len*0.45,0,0,len*0.45,0,len*1.05);
-        gl.addColorStop(0,`rgba(255,230,70,${0.42*pul})`); gl.addColorStop(0.5,`rgba(170,255,90,${0.16*pul})`); gl.addColorStop(1,'rgba(150,255,90,0)');
-        ctx.beginPath(); ctx.arc(len*0.45,0,len*1.05,0,Math.PI*2); ctx.fillStyle=gl; ctx.fill();
-        const fl=(boost?2.1:1.2)*len*flick;                      // exhaust flame (much longer in the boost phase)
-        const fg=ctx.createLinearGradient(0,0,-fl,0); fg.addColorStop(0,'rgba(220,240,255,.98)'); fg.addColorStop(0.18,'rgba(255,250,200,.95)'); fg.addColorStop(0.45,'rgba(255,170,50,.85)'); fg.addColorStop(1,'rgba(255,70,20,0)');
-        ctx.beginPath(); ctx.moveTo(0,-S.R*sc*0.9); ctx.quadraticCurveTo(-fl*0.35,-S.R*sc*1.5,-fl,0); ctx.quadraticCurveTo(-fl*0.35,S.R*sc*1.5,0,S.R*sc*0.9); ctx.closePath(); ctx.fillStyle=fg; ctx.fill();
-        ctx.drawImage(S.c, -S.ox*sc, -S.oy*sc, S.c.width/S.U*sc, S.c.height/S.U*sc);
+        const len=11*sz, rad=1.15*sz;                             // a slim missile, ~3x an ordinary one
+        const fl=(boost?2.6:1.4)*len*flick;                          // exhaust plume (long during the boost)
+        if(tf<0.8){
+          const fg=ctx.createLinearGradient(0,0,-fl,0); fg.addColorStop(0,'rgba(235,245,255,.98)'); fg.addColorStop(0.15,'rgba(255,240,200,.9)'); fg.addColorStop(0.5,'rgba(255,150,50,.6)'); fg.addColorStop(1,'rgba(255,90,30,0)');
+          ctx.beginPath(); ctx.moveTo(-len*0.45,-rad*0.9); ctx.quadraticCurveTo(-len*0.45-fl*0.4,-rad*1.6,-len*0.45-fl,0); ctx.quadraticCurveTo(-len*0.45-fl*0.4,rad*1.6,-len*0.45,rad*0.9); ctx.closePath(); ctx.fillStyle=fg; ctx.fill();
+        }
+        // body: brushed metal, darker re-entry nose, small tail fins
+        const bg=ctx.createLinearGradient(0,-rad,0,rad); bg.addColorStop(0,'#f4f7fa'); bg.addColorStop(0.5,'#c9d1d8'); bg.addColorStop(1,'#7f8a94');
+        ctx.fillStyle='#5b6670'; ctx.beginPath(); ctx.moveTo(-len*0.45,-rad); ctx.lineTo(-len*0.58,-rad*2); ctx.lineTo(-len*0.3,-rad); ctx.moveTo(-len*0.45,rad); ctx.lineTo(-len*0.58,rad*2); ctx.lineTo(-len*0.3,rad); ctx.fill();
+        ctx.fillStyle=bg; ctx.beginPath(); ctx.moveTo(-len*0.45,-rad); ctx.lineTo(len*0.25,-rad); ctx.quadraticCurveTo(len*0.48,-rad*0.75,len*0.55,0); ctx.quadraticCurveTo(len*0.48,rad*0.75,len*0.25,rad); ctx.lineTo(-len*0.45,rad); ctx.closePath(); ctx.fill();
+        ctx.fillStyle='rgba(40,48,56,.85)'; ctx.fillRect(-len*0.12,-rad,len*0.05,rad*2);               // stage joint
+        ctx.fillStyle='#3a434b'; ctx.beginPath(); ctx.moveTo(len*0.25,-rad); ctx.quadraticCurveTo(len*0.48,-rad*0.75,len*0.55,0); ctx.quadraticCurveTo(len*0.48,rad*0.75,len*0.25,rad); ctx.closePath(); ctx.fill();
+        // re-entry: the warhead heats white-orange on the way down, with a short plasma streak
+        if(tf>0.7){ const hz=Math.min(1,(tf-0.7)/0.25);
+          const pg=ctx.createRadialGradient(len*0.5,0,0,len*0.5,0,len*0.75); pg.addColorStop(0,`rgba(255,250,235,${0.85*hz})`); pg.addColorStop(0.35,`rgba(255,170,70,${0.55*hz})`); pg.addColorStop(1,'rgba(255,90,30,0)');
+          ctx.beginPath(); ctx.arc(len*0.5,0,len*0.75,0,Math.PI*2); ctx.fillStyle=pg; ctx.fill();
+          const sg=ctx.createLinearGradient(len*0.4,0,-len*2.2,0); sg.addColorStop(0,`rgba(255,200,120,${0.7*hz})`); sg.addColorStop(1,'rgba(255,120,50,0)');
+          ctx.beginPath(); ctx.moveTo(len*0.4,-rad*1.4); ctx.lineTo(-len*2.2,0); ctx.lineTo(len*0.4,rad*1.4); ctx.closePath(); ctx.fillStyle=sg; ctx.fill(); }
         ctx.restore();
-        if(busy<=6){ ctx.font=`700 ${Math.round(Math.min(13,8.5+sz*1.3))}px "IBM Plex Sans Condensed", sans-serif`; ctx.textAlign='left'; ctx.textBaseline='bottom'; ctx.fillStyle='#ffd400';
-          outlineText(ctx, '☢ ICBM', H[0]+len*0.35, H[1]-len*0.45); }
         if(tf>0.82){ // terminal phase: target reticle tightening
-          const rr=(34-(tf-0.82)/0.18*22)*sz; ctx.beginPath(); ctx.arc(B[0],B[1],rr,0,Math.PI*2); ctx.strokeStyle='rgba(255,77,94,.9)'; ctx.lineWidth=1.6; ctx.setLineDash([4,4]); ctx.stroke(); ctx.setLineDash([]); }
+          const rr=(30-(tf-0.82)/0.18*20)*sz; ctx.beginPath(); ctx.arc(B[0],B[1],rr,0,Math.PI*2); ctx.strokeStyle='rgba(255,80,70,.7)'; ctx.lineWidth=1; ctx.stroke(); }
       } else {
         const ie=e-FL;
         // 1) white flash
@@ -9111,7 +9292,7 @@ function pauseForModal(){
 }
 function resumeFromModal(){
   // Only resume if no blocking modals are still open
-  const blockingModals = ['gift-terr-modal','pact-call','liberate-modal','lc-wrap','nuke-modal','diplo-req','disband-modal','imf-offer','aid-all-modal','aid-modal','proxy-modal','tips-modal','save-modal','un-lobby','peace-offer','conquest-modal','annex-mgmt-modal','deploy-modal','evov','ministry-modal','disaster-modal','health-modal','wb-loan-modal','loan-give-modal','crisis-popup','un-vote-modal','month-review','hdv-offer'];
+  const blockingModals = ['gift-terr-modal','pact-call','liberate-modal','lc-wrap','nuke-modal','diplo-req','disband-modal','imf-offer','aid-all-modal','aid-modal','proxy-modal','tips-modal','save-modal','un-lobby','peace-offer','conquest-modal','annex-mgmt-modal','deploy-modal','evov','ministry-modal','infra-modal','disaster-modal','health-modal','wb-loan-modal','loan-give-modal','crisis-popup','un-vote-modal','month-review','hdv-offer'];
   const anyOpen = blockingModals.some(id=>{
     const el = document.getElementById(id);
     return el && (el.style.display !== 'none') && (el.offsetParent !== null || el.style.position === 'fixed');
@@ -9525,11 +9706,11 @@ function processDailyExports(p){
 const SHIP_BATCH_DAYS = 7;                       // cargo is consolidated into a weekly convoy per partner
 const TRADE_SPEED = { sea:600, land:400, handling:2 };   // km per day, days at port/border
 function transportBoosts(p){
-  const ti=p.minInvest?.transport||{};
+  const ti=p.minInvest?.transport||{}, fx=infraFx(p);
   return {
-    sea:  Math.min(0.30, (ti.port||0)*0.05 + (ti.spaceport||0)*0.02),
-    land: Math.min(0.30, (ti.roads||0)*0.015 + (ti.railroad||0)*0.03),
-    handling: Math.max(0.75, TRADE_SPEED.handling - (ti.airport||0)*0.25),
+    sea:  Math.min(0.30, (ti.port||0)*0.05) + (fx?.sea||0),
+    land: Math.min(0.30, (ti.roads||0)*0.015 + (ti.railroad||0)*0.03) + (fx?.land||0),
+    handling: Math.max(0.5, TRADE_SPEED.handling - (fx?.handling||0)),
   };
 }
 function tradeTravelDays(p, ct){
@@ -14319,7 +14500,7 @@ function tourismReceipts(c){                      // $B per year
   const w=siteWeights(c.sites.length);
   const siteF = c.sites.length ? c.sites.reduce((s,x,i)=>s+w[i]*(1+0.2*(x.level-1)),0) : 1;
   const ti=c.minInvest?.tourism||{}, tier=c.ministries?.tourism?.tier||0;
-  const minF = 1 + (ti.marketing||0)*0.03 + (ti.hotels||0)*0.02 + (ti.visa||0)*0.04 + (tier>=10?0.08:tier>=5?0.05:tier>=1?0.02:0);
+  const minF = 1 + (ti.marketing||0)*0.03 + (ti.hotels||0)*0.02 + (ti.visa||0)*0.04 + (tier>=10?0.08:tier>=5?0.05:tier>=1?0.02:0) + (infraFx(c)?.tourism||0);
   const warF = c.wars?.size ? 0.6 : 1, sanF = totalSanctioned(c) ? TOTAL_SANCTION.tourism : isSanctioned(c) ? 0.7 : 1;   // a travel ban all but ends tourism
   return tourismBase(c)*growth*siteF*(minF+tourismEventBoost(c))*warF*sanF;
 }
@@ -14373,10 +14554,10 @@ function idxSports(c){ const sp=c.minInvest?.sports||{}, t=c.ministries?.sports?
 function idxHealth(c){ const h=c.minInvest?.health||{}, t=c.ministries?.health?.tier||0;
   return clamp100(32 + 20*Math.log10(1+gdppc(c)) + (h.hospital||0)*1.2 + (h.clinic||0)*0.5 + (h.pharmacy||0)*0.3 + (h.research_h||0)*2 + t*0.8 - (c.healthEvents?.length||0)*4 - (c.fallout?.length||0)*6); }
 function idxInfra(c){ const tr=c.minInvest?.transport||{}, ho=c.minInvest?.housing||{};
-  return clamp100(22 + (c.infraLegacy||0) + 22*Math.log10(1+gdppc(c)) + (tr.roads||0)*0.5 + (tr.railroad||0)*1 + (tr.airport||0)*1.5 + (tr.port||0)*1.5 + (tr.subway||0)*1 + Object.values(ho).reduce((s,v)=>s+v,0)*0.4 - (c.disasters?.length||0)*3); }
+  return clamp100(22 + (c.infraLegacy||0) + 22*Math.log10(1+gdppc(c)) + (tr.roads||0)*0.5 + (tr.railroad||0)*1 + (infraFx(c)?.infraIdx||0) + (tr.port||0)*1.5 + (tr.subway||0)*1 + Object.values(ho).reduce((s,v)=>s+v,0)*0.4 - (c.disasters?.length||0)*3); }
 function idxEnvironment(c){ const e=c.minInvest?.environment||{};
   const indus=[...INDUS_KEYS].reduce((s,k)=>s+(c.gd_fac?.[k]||0),0);
-  return clamp100(52 + (c.nrDep?.wood||0)*2.5 - 6*Math.log10(1+indus) - (c.nrDep?.coal||0)*1.2 + (e.nat_park||0)*1 + (e.reforest||0)*0.8 + (e.clean_nrg||0)*1 + (inClimateAccord(c)?5:0) - (c.fallout?.length||0)*10); }
+  return clamp100(52 + (c.nrDep?.wood||0)*2.5 - 6*Math.log10(1+indus) - (c.nrDep?.coal||0)*1.2 + (infraFx(c)?.env||0) + (e.reforest||0)*0.8 + (e.clean_nrg||0)*1 + (inClimateAccord(c)?5:0) - (c.fallout?.length||0)*10); }
 
 
 // ═══════════════════════════════════════════════════════════════════
@@ -14901,6 +15082,7 @@ function renderBudgetSection(p){
     [`⚔️ Military Upkeep${n.warCount?' (wartime ×'+ENTERPRISE.warUpkeep+')':''}`, E.military, 'var(--red2)', 1],
     [`🏗️ Infrastructure Maintenance (${n.infraCount} units)`,       E.infra,       'var(--teal)', 1],
     [`🏛️ Ministry Investment Upkeep (${n.invCount} units)`,         E.ministryInv, 'var(--teal)', 1],
+    [`🏙️ Public Infrastructure Upkeep (${(n.pubInfra||0).toLocaleString()} buildings)`, E.publicInfra||0, 'var(--teal)', 1],
     [`🏛️ Embassy Maintenance (${n.embCount})`,                      E.embassies,   'var(--gold)', 1],
     [`💳 Debt Interest (${(p.fiscal?.rate??5).toFixed(1)}%/yr on $${Math.round(p.debt||0)}B)`, E.debt, 'var(--red2)', 1],
     [`📜 Crisis Liability Repayment (${(p.eventDebts||[]).length})`, E.eventDebt, 'var(--gold)', 1],
@@ -15012,6 +15194,8 @@ function renderMinistriesSection(p){
   return `
     <div class="sec">⚡ Power Generation</div>
     ${powerSummary}
+    <div class="sec">🏙️ Public Infrastructure</div>
+    ${renderInfraSummary(p)}
     <div class="sec">🏛️ Cabinet Ministers</div>
     ${salaryLine}
     <div style="margin-bottom:6px;">${cabinetRows}</div>
@@ -15029,7 +15213,7 @@ function openMinistryModal(ministryId){
   ensureMinistries(p);
 
   const modal = document.createElement('div');
-  modal.id = 'ministry-modal';
+  modal.id = 'ministry-modal'; modal.dataset.mid = ministryId;
   modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.78);z-index:9300;display:flex;align-items:center;justify-content:center;';
 
   let content = '';
@@ -15087,8 +15271,8 @@ function renderMinistryModal(p, m){
       ${m.id==='transport' ? (()=>{
         // Transport: show current speed bonuses summary
         const ti=p.minInvest.transport||{};
-        const speedBonus=(ti.roads||0)*2+(ti.railroad||0)*5+(ti.airport||0)*8;
-        const maintCost=((ti.roads||0)*0.05+(ti.railroad||0)*0.10+(ti.subway||0)*0.08+(ti.airport||0)*0.20+(ti.port||0)*0.12+(ti.spaceport||0)*0.50)/1000;
+        const speedBonus=(ti.roads||0)*2+(ti.railroad||0)*5+Math.round((infraFx(p)?.air||0)*100);
+        const maintCost=m.investments.reduce((s,it)=>s+(ti[it.id]||0)*(it.dailyMaint||0),0)*investUpkeepMult(p)/1e9;
         return `<div style="background:rgba(64,160,224,.08);border:1px solid rgba(64,160,224,.3);border-radius:4px;padding:8px 11px;margin-bottom:8px;font-size:var(--fs-xs);">
           <div style="display:flex;gap:14px;flex-wrap:wrap;">
             <span>⚡ Troop Speed Bonus: <b style="color:var(--teal)">+${speedBonus}%</b></span>
@@ -15102,7 +15286,7 @@ function renderMinistryModal(p, m){
         const isCoastalOnly = inv.coastalOnly;
         const isLandlocked = p.isLandlocked;
         const blocked = isCoastalOnly && isLandlocked;
-        const maintPerUnit = inv.maint ? `· $${inv.maint*1000}K/day maint` : inv.dailyMaint ? `· $${fmtNum(inv.dailyMaint)}/day maint` : '';
+        const maintPerUnit = inv.dailyMaint ? `· ${fmtBil(inv.dailyMaint*investUpkeepMult(p)/1e9)}/day upkeep` : '';
         return `<div style="background:${blocked?'rgba(0,0,0,.2)':'var(--bg3)'};border:1px solid ${blocked?'var(--border)':'var(--border2)'};border-radius:4px;padding:9px 12px;margin-bottom:5px;opacity:${blocked?'0.5':'1'}">
           <div style="display:flex;align-items:center;gap:8px;margin-bottom:5px;">
             <span style="font-size:var(--fs-xl)">${inv.ico}</span>
@@ -15138,6 +15322,7 @@ function renderMinistryModal(p, m){
     ${candidateCards}
     ${investHtml}
     ${m.id==='power' ? renderPowerPlantsSection(p) : ''}
+    ${infraKeysFor(m.id).length ? `<div style="margin:0 -20px;padding:4px 20px 10px;border-top:1px solid var(--border2);background:rgba(64,160,224,.04);">${renderInfraSection(p, infraKeysFor(m.id), '🏙️ Build Infrastructure')}</div>` : ''}
     ${m.id==='culture' ? renderCultureEventsSection(p, m) : ''}
   </div>
   <div style="padding:8px 20px 14px;">
@@ -15718,10 +15903,10 @@ function deployFillAll(){
 // ── TROOP MOVEMENT — same routes as trade: overland roads/rail, or sealift along shipping lanes ──
 const TROOP_SPEED = { land:250, sea:550, air:2500, mobilise:2 };   // km/day, days to embark
 function troopBoosts(p){
-  const ti=p.minInvest?.transport||{};
-  return { land:Math.min(0.40,(ti.roads||0)*0.02+(ti.railroad||0)*0.05),
-           sea: Math.min(0.30,(ti.port||0)*0.05),
-           air: Math.min(0.40,(ti.airport||0)*0.08) };
+  const ti=p.minInvest?.transport||{}, fx=infraFx(p);
+  return { land:Math.min(0.40,(ti.roads||0)*0.02+(ti.railroad||0)*0.05) + (fx?.land||0)*0.5,
+           sea: Math.min(0.30,(ti.port||0)*0.05) + (fx?.sea||0)*0.5,
+           air: fx?.air||0 };
 }
 function troopTravel(p, c, units){
   const airOnly = units && Object.keys(units).length && Object.keys(units).every(k=>['fighters','bombers'].includes(k));
@@ -19051,7 +19236,7 @@ document.addEventListener('DOMContentLoaded', mobileSetup);
 // ═══ ANDROID APP: version stamp and self-update ═══
 // The same page runs on claude.ai and inside the Android app (window.AtlasApp). In the app it checks the
 // update server on start (and from the menu), downloads a newer game file and offers to restart into it.
-const ATLAS_BUILD = 210;
+const ATLAS_BUILD = 211;
 // ── PC / Mac app: the game's own website (GitHub Pages) installs as a desktop app from Chrome or Edge ──
 const IS_WEBAPP = /\.github\.io$/i.test(location.hostname);
 const IS_INSTALLED = (()=>{ try{ return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches; }catch(e){ return false; } })();

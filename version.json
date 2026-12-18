@@ -1,7 +1,7 @@
 {
-  "version": 210,
+  "version": 211,
   "file": "index.html",
   "minApp": 1,
   "apk": "https://github.com/IronMuttz/Project-A.T.L.A.S/raw/main/ATLAS.apk",
-  "notes": "v210: Cleaner map and a better-sized interface. The game now opens on your country with its whole region around it, not a close-up. Country names read as words instead of giant scattered letters, and their size suits your screen. A scale bar in the map's corner shows distances in km as you zoom. On computers the interface sizes itself to the screen: bigger on large and ultrawide monitors, smaller on laptops so the map gets more room. Change it any time in \u2630 Menu \u2192 Interface size."
+  "notes": "v211: Build public infrastructure like power plants. Police stations cut crime and terror risk; fire & rescue stations cut disaster damage; parks and water treatment raise your environment score, happiness and growth; airports and spaceports speed up airlifts and freight; data centres add GDP and cyber defence. Each type needs a number per head of population, and the game shows your coverage. Every building has daily upkeep that rises with wages, and ministry investments now cost more to run too. Find it under Governance → Public Infrastructure, or in the Interior, Transport, Environment and Industry ministries. Nuclear missiles now look like real ICBMs: a metal body with a white-hot exhaust, re-entry glow and a red targeting reticle, not the cartoon version."
 }
