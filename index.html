@@ -3924,7 +3924,7 @@ function fireApprovalEvent(p, type){
     addEv('d', ev.title, ev.body);
     if(ev.gdpBonus)    p.gdpGrowthRate = (p.gdpGrowthRate||0) + ev.gdpBonus;
     if(ev.troopBonus)  p.mil_units.ground_troops = (p.mil_units.ground_troops||0) + ev.troopBonus;
-    if(ev.relBonus)    CLIST.filter(c=>c.id!==p.id).forEach(c=>{ p.rels[c.id]=Math.min(100,(p.rels[c.id]||50)+ev.relBonus); });
+    if(ev.relBonus)    CLIST.filter(c=>c.id!==p.id).forEach(c=>{ p.rels[c.id]=Math.min(100,(p.rels[c.id]??50)+ev.relBonus); });
     if(ev.treasuryPct) p.treasury += p.gdp * ev.treasuryPct;
     if(ev.stabBonus)   p.stability = Math.min(100,(p.stability||50)+ev.stabBonus);
     if(ev.happBonus)   p.happiness  = Math.min(100,(p.happiness||50)+ev.happBonus);
@@ -7607,7 +7607,7 @@ function startGame(){
   for(let i=0;i<30;i++){
     const a=CLIST[Math.floor(Math.random()*CLIST.length)];
     const b=CLIST[Math.floor(Math.random()*CLIST.length)];
-    if(a.id!==b.id&&a!==p&&b!==p&&!a.trades.has(b.id)&&(a.rels[b.id]||50)>50){   // AI-to-AI only: the player opens their own routes
+    if(a.id!==b.id&&a!==p&&b!==p&&!a.trades.has(b.id)&&(a.rels[b.id]??50)>50){   // AI-to-AI only: the player opens their own routes
       a.trades.add(b.id); b.trades.add(a.id); G.trades.push({from:a.id,to:b.id});
     }
   }
@@ -7826,7 +7826,7 @@ function onHov(ev,d){
       } }catch(e){}
   }
   const p=G.player;
-  const rel=p?Math.round(p.rels[c.id]||50):50;
+  const rel=p?Math.round(p.rels[c.id]??50):50;
   const atWar=p&&p.wars.has(c.id);
   const isAlly=p&&p.allies.has(c.id);
   const tag=!p?'':atWar?'<span style="color:var(--red2)">⚔️ AT WAR</span>':isAlly?'<span style="color:var(--green)">🤝 ALLY</span>':'';
@@ -8010,7 +8010,7 @@ function colorMap(){
     // Relation-based shading for neutral countries
     if(c && cid!==p.id && !p.wars.has(cid) && !p.allies.has(cid)
           && c.annexedBy!==p.abbr && c.vassalOf!==p.abbr){
-      const rel=p.rels[cid]||50;
+      const rel=p.rels[cid]??50;
       this.style.fill = G.terrain ? '' : G.mapStyle==='radar' ? `rgba(40,255,110,${(0.03+rel*0.0014).toFixed(3)})`
                                     : `rgba(${THEME.acc},${(0.05+rel*0.0022).toFixed(3)})`;   // friendlier = brighter
     }
@@ -10498,7 +10498,7 @@ function* processDayTickGen(){
     for(let i=0;i<4;i++){
       const a=CLIST[Math.floor(Math.random()*CLIST.length)];
       const b=CLIST[Math.floor(Math.random()*CLIST.length)];
-      if(a.id!==b.id&&a!==p&&b!==p&&!a.trades.has(b.id)&&(a.rels[b.id]||50)>55){
+      if(a.id!==b.id&&a!==p&&b!==p&&!a.trades.has(b.id)&&(a.rels[b.id]??50)>55){
         a.trades.add(b.id);b.trades.add(a.id);G.trades.push({from:a.id,to:b.id});
       }
     }
@@ -10660,7 +10660,7 @@ function aiDay(c){
   aiConsiderWar(c);
   // Alliance
   if(c.allies.size<5&&Math.random()<.001){
-    const pot=CLIST.filter(b=>b.id!==c.id&&!c.allies.has(b.id)&&!c.wars.has(b.id)&&(c.rels[b.id]||50)>=ALLIANCE_MIN_REL&&(b.rels[c.id]||50)>=ALLIANCE_MIN_REL);
+    const pot=CLIST.filter(b=>b.id!==c.id&&!c.allies.has(b.id)&&!c.wars.has(b.id)&&(c.rels[b.id]??50)>=ALLIANCE_MIN_REL&&(b.rels[c.id]??50)>=ALLIANCE_MIN_REL);
     if(pot.length){ const al=pot[0]; c.allies.add(al.id); al.allies.add(c.id); addWorldEv('d','🤝 Alliance',`${c.flag}${c.name} & ${al.flag}${al.name} form an alliance.`,c.flag,'🤝'); }
   }
   // Defensive pacts between AI states: signed at mutual relations PACT_MIN_REL+, lapse if relations fall below 40
@@ -10991,7 +10991,7 @@ function generateWorldEvents(){
   // Called every ~5 game days from processDayTick
   const roll = Math.random();
   const [a,b] = pickTwo();
-  const rel = a.rels[b.id]||50;
+  const rel = a.rels[b.id]??50;
 
   if(roll < 0.18){
     // Trade deal (high relation nations)
@@ -12324,7 +12324,7 @@ function renderDiplo(){
       };
       const tDiff = tierOf(b) - tierOf(a);
       if(tDiff !== 0) return tDiff;
-      const relDiff = (p.rels[b.id]||50) - (p.rels[a.id]||50);
+      const relDiff = (p.rels[b.id]??50) - (p.rels[a.id]??50);
       if(relDiff !== 0) return relDiff;
       return a.name.localeCompare(b.name);
     }
@@ -12360,7 +12360,7 @@ function renderDiplo(){
 }
 
 function diploCard(p, c, inline=false){
-  const rel       = p.rels[c.id] || 50;
+  const rel       = c.rels[p.id] ?? p.rels[c.id] ?? 50;     // how they feel about you
   const atWar     = p.wars.has(c.id);
   const d         = getDiplo(p, c.abbr);
   const isAlly    = d.relationship === 'ally';
@@ -12650,9 +12650,15 @@ function denounceCountry(id){
   p._denounced[id]=G.totalDays; markAggression(p);
   relShift(c,p,-15*(1-foreignStats(p).soften)); remember(c,'denounce',-6,`you denounced us (${G.year})`); c.relBase=c.relBase||{}; c.relBase[p.id]=Math.max(0,(c.relBase[p.id]??50)-6);   // keeps sinking each time: it stays bad
   c._provokedBy={ id:p.id, until:G.totalDays+180 };
+  c._insults = ((c._insultsUntil||0)>G.totalDays ? (c._insults||0) : 0) + 1; c._insultsUntil=G.totalDays+180;   // insults in the last six months
   addWorldEv('w','📢 Denounce',`${p.name} ${again?'again ':''}publicly denounces ${c.name}.`,'📢','');
   if(!c.annexedBy && (p.callsHeldUntil||0) <= G.totalDays && !(G.totalDays-(p._denounceCall[id]??-1e9) < DENOUNCE_CALL_CD)){ p._denounceCall[id]=G.totalDays; queueLeaderCall(c, 'protest', 1400); }   // their leader calls you, angry or hurt (once a month at most)
-  addEv('w','📢 Denounced',`${c.name}'s relations with you fell to ${Math.round(c.rels[p.id])}. Provoked countries are likelier to declare war on you — and if they do, defending yourself costs you no infamy.`);
+  const fury = c._insults>=3 && (c.rels[p.id]??50)<=10;
+  if(c._insults>=3){ const d=p.diplomacy?.[c.abbr], cut=[];
+    if(d && d.embassyStatus==='active'){ d.embassyStatus='none'; d.embassyDaysRemaining=0; const m=c.diplomacy?.[p.abbr]; if(m) m.embassyStatus='none'; if(p.ambassadors?.[c.id]) delete p.ambassadors[c.id]; cut.push('expelled your diplomats'); }
+    if(p.trades?.has(c.id)){ p.trades.delete(c.id); c.trades.delete(p.id); G.trades=G.trades.filter(t=>!((t.from===p.id&&t.to===c.id)||(t.from===c.id&&t.to===p.id))); cut.push('cut trade'); }
+    if(cut.length){ addEv('w','📢 Retaliation',`${c.name} ${cut.join(' and ')} in response to your insults.`); addWorldEv('w','📢 Ties Cut',`${c.flag}${c.name} ${cut.join(' and ')} after ${p.flag}${p.name}'s insults.`,c.flag,'📢'); } }
+  addEv('w','📢 Denounced',`${c.name}'s relations with you fell to ${Math.round(c.rels[p.id])}${c._insults>1?` (${c._insults} insults in six months)`:''}. ${fury?`${c.name} is at breaking point: it may declare war on you even though it can't win, and every further insult makes that likelier.`:'Provoked countries are likelier to declare war on you'} — and if they do, defending yourself costs you no infamy.`);
   renderDiplo(); if(typeof rpRender==='function') rpRender();
 }
 // Friends of a country that hates you, who dislike you too: they'd join its war
@@ -15193,8 +15199,8 @@ function embassyActionNow(iso3, action){
     d.relationship = 'ally';
     dMirror.relationship = 'ally';
     p.allies.add(tc.id); tc.allies.add(p.id);
-    p.rels[tc.id] = Math.min(100, (p.rels[tc.id]||50) + 10);
-    tc.rels[p.id] = Math.min(100, (tc.rels[p.id]||50) + 10);
+    p.rels[tc.id] = Math.min(100, (p.rels[tc.id]??50) + 10);
+    tc.rels[p.id] = Math.min(100, (tc.rels[p.id]??50) + 10);
     addEv('d','🤝 Alliance',`Formed with ${tc.flag}${tc.name}! Trade is now unlocked.`);
     addWorldEv('d','🤝 Alliance',`${p.flag}${p.name} and ${tc.flag}${tc.name} form an alliance!`, p.flag,'🤝');
 
@@ -15204,8 +15210,8 @@ function embassyActionNow(iso3, action){
     if((tc.rels[p.id]??50)+diploPull(p)+trustOf(tc)/2 < PACT_MIN_REL){ addEv('w','🛡️ Pact Declined',`${tc.name} won't sign a defensive pact (relations ${Math.round(tc.rels[p.id]??50)} — a pact needs ${PACT_MIN_REL}+).`); return; }
     d.defensivePact = true;
     dMirror.defensivePact = true;
-    p.rels[tc.id] = Math.min(100, (p.rels[tc.id]||50) + 10);
-    tc.rels[p.id] = Math.min(100, (tc.rels[p.id]||50) + 10);
+    p.rels[tc.id] = Math.min(100, (p.rels[tc.id]??50) + 10);
+    tc.rels[p.id] = Math.min(100, (tc.rels[p.id]??50) + 10);
     addEv('d','🛡️ Defensive Pact',`Signed with ${tc.flag}${tc.name}. If attacked, they will defend you.`);
     addWorldEv('d','🛡️ Def. Pact',`${p.flag}${p.name} & ${tc.flag}${tc.name} sign a mutual defense pact.`, p.flag,'🛡️');
 
@@ -15213,8 +15219,8 @@ function embassyActionNow(iso3, action){
     if(tc.wars?.has(p.id)){ addEv('w','⚠️ Trade','You cannot trade with a country you are at war with.'); return; }
     if(tradeBlocked(p,tc)){ addEv('w','🚫 Sanctions','UN sanctions block trade with this country.'); return; }
     if((tc.rels[p.id]??50)+diploPull(p)+trustOf(tc)/2 < TRADE_MIN_REL){ addEv('w','📦 Trade Declined',`${tc.name} won't open a trade route (relations ${Math.round(tc.rels[p.id]??50)} — trade needs ${TRADE_MIN_REL}+).`); return; }
-    p.rels[tc.id] = Math.min(100, (p.rels[tc.id]||50) + 5);
-    tc.rels[p.id] = Math.min(100, (tc.rels[p.id]||50) + 5);
+    p.rels[tc.id] = Math.min(100, (p.rels[tc.id]??50) + 5);
+    tc.rels[p.id] = Math.min(100, (tc.rels[p.id]??50) + 5);
     if(!p.trades.has(tc.id)){ p.trades.add(tc.id); tc.trades.add(p.id); G.trades.push({from:p.id,to:tc.id}); }
     addEv('t','📦 Trade Opened',`Trade route established with ${tc.flag}${tc.name}. Rel+5.`);
     addWorldEv('t','📦 Trade',`${p.flag}${p.name} ↔ ${tc.flag}${tc.name} trade route active.`, p.flag,'📦');
@@ -16688,7 +16694,7 @@ function doRelease(targetId){
   const lord = c.vassalOf && c.vassalOf!==p.abbr ? CLIST.find(x=>x.abbr===c.vassalOf) : null;
   if(lord){ c.vassalOf=null; relShift(c,p,25); }
   // Relations boost with neutral countries
-  CLIST.forEach(x=>{ if(x.id!==p.id&&x.id!==c.id) p.rels[x.id]=Math.min(100,(p.rels[x.id]||50)+3); });
+  CLIST.forEach(x=>{ if(x.id!==p.id&&x.id!==c.id) p.rels[x.id]=Math.min(100,(p.rels[x.id]??50)+3); });
   addEv('d','🕊️ Released',`${c.flag}${c.name} released${lord?`: free of ${lord.name} and independent again`:''}. Reparations: ${fmtBil(rep)}. Global relations improved.`);
   addWorldEv('d','🕊️ Peace',`${p.flag}${p.name} releases ${c.flag}${c.name} after victory. Relations improve globally.`,p.flag,'🕊️');
   colorMap(); topbarUpdate(); renderDiplo();
@@ -18490,6 +18496,17 @@ function aiConsiderWar(c){
         addEv('w','⚠️ Enemy Mobilising',`Intelligence: ${c.name} is mobilising against you${join.length?`, with ${join.map(o=>o.name).join(', ')}`:''}. Expect an attack within weeks.`);
         return;
       }
+    }
+  }
+  // Pushed too far: denounced again and again at rock-bottom relations, it declares war even if it cannot win
+  // (it digs in rather than invading; you get to answer with no infamy)
+  if(pl && provoked && relP<=10 && (c._insultsUntil||0)>G.totalDays && (c._insults||0)>=3 && !pl.wars.has(c.id) && !ceasefireBetween(c,pl) && !c.allies.has(pl.id) && !c.pacts?.has(pl.id)){
+    const pr=Math.min(0.08, 0.01*(c._insults-2))*Math.max(0.7,leaderMod(c,'war'))*(hasNukes(pl)&&!hasNukes(c)?0.75:1);   // 3 insults ≈1%/day, 6 ≈4%/day
+    if(Math.random()<pr){
+      declareWar(c,pl,true);
+      if(pl.wars.has(c.id)){ const w=warOf(c,pl); if(w && (c.mil_strength||0)<(pl.mil_strength||0)) (w.strat=w.strat||{})[c.id]='defend';
+        addEv('w','📢 Pushed Too Far',`After ${c._insults} public insults, ${leaderFull(c)} has declared war on you rather than be humiliated again. ${c.name} is digging in: you can make peace, or strike back with no infamy.`); }
+      c._insults=0; return;
     }
   }
   // Bitter enemies (relations under 10) that it can reach and beat are a real casus belli
@@ -20433,7 +20450,7 @@ document.addEventListener('DOMContentLoaded', mobileSetup);
 // ═══ ANDROID APP: version stamp and self-update ═══
 // The same page runs on claude.ai and inside the Android app (window.AtlasApp). In the app it checks the
 // update server on start (and from the menu), downloads a newer game file and offers to restart into it.
-const ATLAS_BUILD = 218;
+const ATLAS_BUILD = 219;
 // ── PC / Mac app: the game's own website (GitHub Pages) installs as a desktop app from Chrome or Edge ──
 const IS_WEBAPP = /\.github\.io$/i.test(location.hostname);
 const IS_INSTALLED = (()=>{ try{ return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches; }catch(e){ return false; } })();
@@ -20729,7 +20746,7 @@ function renderUN(){
 
   const councilRows=council.map(m=>{
     const mc=m.c;
-    const rel=p.rels[mc.id]||50;
+    const rel=p.rels[mc.id]??50;
     const isAlly=p.allies.has(mc.id);
     const isPlayer=mc.id===p.id;
     const stance=isPlayer?'You':isAlly?'Ally':rel>65?'Friendly':rel<35?'Hostile':'Neutral';
@@ -21067,7 +21084,7 @@ function pDiplo(tid,action,confirmed){
   if(action==='trade'){ return embassyAction(c.abbr,'trade');   // same rules as Foreign Affairs (envoy, 45+ relations)
   } else if(action==='aid'){
     if(p.treasury<5){addEv('w','⚠️','Need $5B.');return;}
-    p.treasury-=5; p.rels[c.id]=Math.min(100,(p.rels[c.id]||50)+14); c.rels[p.id]=Math.min(100,(c.rels[p.id]||50)+11);
+    p.treasury-=5; p.rels[c.id]=Math.min(100,(p.rels[c.id]??50)+14); c.rels[p.id]=Math.min(100,(c.rels[p.id]??50)+11);
     addEv('d','💊 Aid',`Sent to ${c.flag}${c.name}. Rel+14`);
   } else if(action==='war'){
     if(c.annexedBy){ const o=CLIST.find(x=>x.abbr===c.annexedBy); addEv('w','⚠️',`${c.name} is part of ${o?.name||'another country'} now. Declare war on ${o?.name||'its owner'} to fight over it.`); return; }

@@ -1,7 +1,7 @@
 {
-  "version": 218,
+  "version": 219,
   "file": "index.html",
   "minApp": 1,
   "apk": "https://github.com/IronMuttz/Project-A.T.L.A.S/raw/main/ATLAS.apk",
-  "notes": "v218: Forgive loans. Every loan you've given now has a 🕊️ Forgive button in Finance, and a country that owes you shows \"They owe you…\" with Forgive on its panel (FORGIVE in the phone sheet). Forgiving writes off what is still due. In return you get a big, lasting boost in relations (more than the same money as aid), and the country's stability and happiness rise. Its leader remembers it for years, and other developing countries warm to you. Also: peaceful unions now need real, lasting friendship (trust, vassalage), not just a quick relations boost."
+  "notes": "v219: Fixes for denouncing. Relations at 0 now show as 0 in the Foreign tab (they used to read as 50 because of a bug that treated 0 as \"unknown\"; the same bug also affected a few AI decisions and the UN tab). Country cards now show how that country feels about you. Repeated insults escalate: after 3 denouncements in six months they expel your diplomats and cut trade. A country at rock-bottom relations that you keep denouncing will eventually declare war even if it can't win (3 insults ≈ 1% a day, 6+ ≈ 4% a day). It digs in rather than invading, and you can strike back with no infamy."
 }
