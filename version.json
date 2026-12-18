@@ -1,7 +1,7 @@
 {
-  "version": 214,
+  "version": 215,
   "file": "index.html",
   "minApp": 1,
   "apk": "https://github.com/IronMuttz/Project-A.T.L.A.S/raw/main/ATLAS.apk",
-  "notes": "v214: Deeper diplomacy. Leaders remember: aid, defending them, taking in their refugees, invading, betrayals, abandoned pacts, caught spies and denunciations are remembered for years. Each country shows a trust score with its strongest memories, trust changes how they answer your proposals, and leaders bring it up on calls (a new government remembers half). Refugees: wars going badly, revolutions, fallout and disasters push people out; when they reach your border you choose to take them in, fund camps abroad, or close the border. Security Council: when a seat opens in your regional group, launch a campaign, lobby for votes and win a two-year seat with two-thirds of the General Assembly. Your own bloc: found it as a trade union, defence pact and/or currency union with its own currency (up to 15 members), deepen it later, host summits, and accept countries that apply to join. A shared currency means a crisis in one member hits all of them."
+  "notes": "v215: Incomes now follow your economy. On the State tab, Population & Income has a new \"What drives incomes\" box. GDP per person sets the base. Every factory, mine, arms works and power plant adds industrial jobs, which raise wages' share of the economy and grow the middle class (lower inequality). Industrial output adds up to +50% to household incomes. Build industry and grow GDP, and you'll see people move from low to middle and high income; high-net-worth individuals grow with it."
 }

@@ -2395,17 +2395,31 @@ function _ninv(p){ // Acklam
 }
 // Incomes are compared at local prices (a dollar buys ~3× more in Pakistan than in the US), so the bands mean the same everywhere
 function pppFactor(c){ return Math.max(1, Math.min(4, Math.pow(Math.max(0.2,gdppc(c))/45, -0.33))); }
+// What lifts household incomes: GDP per person, the jobs your factories, mines, plants and arms works create
+// (wages take a bigger share of the economy and a middle class grows), and what that industry produces
+function incomeDrivers(c){
+  const S=o=>Object.values(o||{}).reduce((s,v)=>s+(+v||0),0);
+  const gf=S(c.gd_fac), nf=S(c.nr_fac), mf=c.mil_fac||0, pp=S(c.powerPlants);
+  const jobs=gf*40000 + nf*15000 + mf*25000 + pp*2000;
+  const work=Math.max(1, c.pop*1e6*0.45), share=Math.min(1, jobs/work);
+  const outB = Object.keys(c.gd_fac||{}).reduce((s,k)=>s+(c.gd_fac[k]||0)*(GOODS[k]?.product?.perDay||0)*(GOODS[k]?.product?.price||0),0)*365/1e9
+             + Object.keys(c.nr_fac||{}).reduce((s,k)=>s+(c.nr_fac[k]||0)*(NR_DAILY[k]||0)*(NR_BASE_PRICE[k]||0),0)*365/1e9;      // $B a year
+  const laborShare = 0.60 + Math.min(0.12, share*1.5);                       // industrial wages: more of the economy reaches households
+  const outBoost = Math.min(0.5, 0.25*outB/Math.max(1,c.gdp));               // wages & profits from that output: up to +50% household income
+  return { gf, nf, mf, pp, jobs, share, outB, laborShare, outBoost, giniCut:Math.min(0.06, share*1.0), growth:c.gdp0 ? c.gdp/c.gdp0-1 : 0 };
+}
 function incomeDist(c){
-  const mean = Math.max(300, gdppc(c)*1000*0.62*pppFactor(c));             // household income per person, $/yr at local prices
+  const ID=incomeDrivers(c);
+  const mean = Math.max(300, gdppc(c)*1000*ID.laborShare*(1+ID.outBoost)*pppFactor(c));   // household income per person, $/yr at local prices
   const soc = infraCount(c,'social'), need=housingNeed(c);
-  let gini = (GINI_2010[c.abbr] ?? GINI_REGION[c.region] ?? 0.38) - eduGain(c)*0.0012 - Math.min(0.05, soc/Math.max(20,need)*0.25);
+  let gini = (GINI_2010[c.abbr] ?? GINI_REGION[c.region] ?? 0.38) - eduGain(c)*0.0012 - Math.min(0.05, soc/Math.max(20,need)*0.25) - ID.giniCut;
   gini = Math.max(0.22, Math.min(0.65, gini));
   const sig = Math.SQRT2*_ninv((gini+1)/2), mu = Math.log(mean) - sig*sig/2;
   const cdf = x => x<=0 ? 0 : x===Infinity ? 1 : _ncdf((Math.log(x)-mu)/sig);
   const bands = INCOME_BANDS.map(b=>{ const sh=Math.max(0, cdf(b.hi)-cdf(b.lo)); return { ...b, share:sh, people:sh*c.pop*1e6 }; });
-  const adults=c.pop*1e6*0.68, hnwi=Math.round(Math.min(adults*0.08, adults*0.04*Math.pow(gdppc(c)/50,1.8)));
+  const adults=c.pop*1e6*0.68, hnwi=Math.round(Math.min(adults*0.08, adults*0.04*Math.pow(gdppc(c)/50,1.8)*(1+ID.outBoost*2)*(1+ID.share*3)));   // industry makes owners rich too
   const mil=Math.round(Object.entries(MIL_CREW).reduce((s,[k,v])=>s+(c.mil_units?.[k]||0)*v,0));
-  return { mean, median:Math.exp(mu), gini, sig, mu, bands, hnwi, mil };
+  return { mean, median:Math.exp(mu), gini, sig, mu, bands, hnwi, mil, drv:ID };
 }
 function fmtPeople(n){ return n>=1e9?(n/1e9).toFixed(2)+'B' : n>=1e6?(n/1e6).toFixed(n>=1e8?0:1)+'M' : n>=1e3?(n/1e3).toFixed(n>=1e5?0:1)+'K' : String(Math.round(n)); }
 function fmtUSD(n){ return n>=1e6?'$'+(n/1e6).toFixed(1)+'M' : n>=1e3?'$'+(n/1e3).toFixed(n>=1e4?0:1)+'K' : '$'+Math.round(n); }
@@ -2436,6 +2450,15 @@ function renderPopIncome(c){
       <span title="0 = everyone earns the same, 1 = one person earns everything">Inequality (Gini) <b style="color:var(--text)">${D.gini.toFixed(2)}</b></span>
       <span>🎓 Education <b style="color:var(--text)">${Math.round(edu)}%</b>${eg>=0.5?` <span style="color:var(--green)">(+${Math.round(eg)})</span>`:''}</span>
     </div>
+    ${(()=>{ const d=D.drv, pc=v=>`${v>=0?'+':''}${Math.round(v*100)}%`;
+      return `<div style="display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-size:var(--fs-xs);background:var(--bg4);border-radius:3px;padding:6px 8px;margin-bottom:7px;">
+        <span style="color:var(--text3);grid-column:1/-1;text-transform:uppercase;letter-spacing:.08em">What drives incomes</span>
+        <span style="color:var(--text2)">📈 GDP per person <span style="color:var(--text3)">(${pc(d.growth)} GDP since 2010)</span></span><b style="color:var(--text)">${fmtUSD(gdppc(c)*1000)}</b>
+        <span style="color:var(--text2)">🏭 Industrial jobs <span style="color:var(--text3)">(${fmtNum(d.gf)} factories, ${fmtNum(d.nf)} mines, ${fmtNum(d.mf)} arms works, ${fmtNum(d.pp)} plants)</span></span><b style="color:var(--text)">${fmtPeople(d.jobs)} · ${(d.share*100).toFixed(1)}% of workers</b>
+        <span style="color:var(--text2)">💼 Wages' share of the economy</span><b style="color:${d.laborShare>0.6005?'var(--green)':'var(--text)'}">${Math.round(d.laborShare*100)}%${d.laborShare>0.6005?` (+${((d.laborShare-0.6)*100).toFixed(1)})`:''}</b>
+        <span style="color:var(--text2)">⚙️ Industrial output <span style="color:var(--text3)">(${fmtShort(d.outB)}/yr)</span></span><b style="color:${d.outBoost>=0.005?'var(--green)':'var(--text)'}">+${(d.outBoost*100).toFixed(1)}% incomes</b>
+        <span style="color:var(--text3);grid-column:1/-1">Build factories, mines and plants to add jobs and output: incomes rise and the middle class grows${d.giniCut>=0.005?` (inequality −${d.giniCut.toFixed(2)} so far)`:''}.</span>
+      </div>`; })()}
     <div style="position:relative;height:14px;border-radius:4px;overflow:hidden;background:var(--bg4);margin-bottom:6px;">${bar}</div>
     ${rows}
     <svg viewBox="0 -2 ${W} ${H+14}" style="width:100%;height:auto;display:block;margin-top:6px;overflow:visible" role="img" aria-label="Income distribution">
@@ -20180,7 +20203,7 @@ document.addEventListener('DOMContentLoaded', mobileSetup);
 // ═══ ANDROID APP: version stamp and self-update ═══
 // The same page runs on claude.ai and inside the Android app (window.AtlasApp). In the app it checks the
 // update server on start (and from the menu), downloads a newer game file and offers to restart into it.
-const ATLAS_BUILD = 214;
+const ATLAS_BUILD = 215;
 // ── PC / Mac app: the game's own website (GitHub Pages) installs as a desktop app from Chrome or Edge ──
 const IS_WEBAPP = /\.github\.io$/i.test(location.hostname);
 const IS_INSTALLED = (()=>{ try{ return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches; }catch(e){ return false; } })();
