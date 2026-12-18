@@ -9658,7 +9658,7 @@ function pauseForModal(){
 }
 function resumeFromModal(){
   // Only resume if no blocking modals are still open
-  const blockingModals = ['gift-terr-modal','pact-call','liberate-modal','lc-wrap','nuke-modal','diplo-req','disband-modal','imf-offer','aid-all-modal','aid-modal','proxy-modal','tips-modal','save-modal','un-lobby','peace-offer','conquest-modal','annex-mgmt-modal','deploy-modal','evov','ministry-modal','infra-modal','refugee-modal','terms-modal','union-modal','ult-reply','disaster-modal','health-modal','wb-loan-modal','loan-give-modal','crisis-popup','un-vote-modal','month-review','hdv-offer'];
+  const blockingModals = ['gift-terr-modal','pact-call','liberate-modal','lc-wrap','nuke-modal','diplo-req','disband-modal','imf-offer','aid-all-modal','aid-modal','proxy-modal','tips-modal','save-modal','un-lobby','peace-offer','conquest-modal','annex-mgmt-modal','deploy-modal','evov','ministry-modal','infra-modal','refugee-modal','terms-modal','union-modal','ult-reply','gift-modal','disaster-modal','health-modal','wb-loan-modal','loan-give-modal','crisis-popup','un-vote-modal','month-review','hdv-offer'];
   const anyOpen = blockingModals.some(id=>{
     const el = document.getElementById(id);
     return el && (el.style.display !== 'none') && (el.offsetParent !== null || el.style.position === 'fixed');
@@ -10630,6 +10630,7 @@ function aiDay(c){
     let ceil = c.fiscal?.milStart ? Math.round((c.fiscal.milStart[k]||0) * exh) : Math.round(exhaustionCeiling * initRatio);
     if(c.freedOn!=null){ const f=Math.min(1,(G.totalDays-c.freedOn)/(365*15)); ceil=Math.max(c.freedUnits?.[k]||0, Math.round(ceil*f)); }   // freed states rebuild over ~15 years
     if((c.disarmedUntil||0)>G.totalDays) ceil=Math.round(ceil*0.5);                                  // peace terms: disarmed for 5 years
+    ceil += Math.round(c.giftedUnits?.[k]||0);                                                        // units given to it are kept
     if(cur < ceil){
       // Regen toward ceiling
       const newVal = Math.min(ceil, Math.round(cur * (1 + regenRate) + 1));
@@ -11566,6 +11567,7 @@ function renderNation(){
       </div>
     </div>
     ${!isP ? leaderCardHTML(c) : ''}
+    ${!isP ? giftButtonHTML(c) : ''}
     ${!isP ? unionButtonsHTML(c) : ''}
     ${!isP ? loansToHTML(c) : ''}
     <div class="sg">
@@ -12428,17 +12430,17 @@ function diploCard(p, c, inline=false){
   } else if(embNone){
     actions = `
       <button class="eab primary" onclick="buildEmbassy('${c.abbr}')">🏛️ Build Embassy · ${15+envoyDays(p,c)} days</button>
-      <button class="eab gold" onclick="playerProvideAid(${c.id})">🎁 Provide Aid</button>${giftTerritoryBtn(c)}
+      <button class="eab gold" onclick="playerProvideAid(${c.id})">🎁 Provide Aid</button><button class="eab gold" onclick="openGiftModal(${c.id})" title="Give units, resources, goods or nukes">🎖️ Gift</button>${giftTerritoryBtn(c)}
       <button class="eab" style="border-color:var(--red);color:var(--red2);background:rgba(255,77,94,.08);" onclick="denounceCountry(${c.id})">📢 Denounce</button>
       <button class="eab danger" onclick="pDiplo(${c.id},'war')">⚔️ Declare War</button>`;
   } else if(embSusp){
     const until=Math.max(totalSanctioned(c)?c.totalSanctions.until:0, totalSanctioned(p)?p.totalSanctions.until:0);
     actions = `<div style="font-size:var(--fs-xs);color:var(--red2);margin-bottom:4px;">⛔ Diplomatic relations suspended under UN Chapter VII sanctions${until>G.totalDays?` · ${until-G.totalDays} days left`:''}. No envoys, trade or treaties until they end.</div>
-      <button class="eab gold" onclick="playerProvideAid(${c.id})">🎁 Provide Aid</button>
+      <button class="eab gold" onclick="playerProvideAid(${c.id})">🎁 Provide Aid</button><button class="eab gold" onclick="openGiftModal(${c.id})" title="Give units, resources, goods or nukes">🎖️ Gift</button>
       <button class="eab" style="border-color:var(--red);color:var(--red2);background:rgba(255,77,94,.08);" onclick="denounceCountry(${c.id})">📢 Denounce</button>
       <button class="eab danger" style="margin-left:auto;" onclick="pDiplo(${c.id},'war')">⚔️ Declare War</button>`;
   } else if(embBuild){
-    actions = `<button class="eab gold" onclick="playerProvideAid(${c.id})">🎁 Provide Aid</button>${giftTerritoryBtn(c)}
+    actions = `<button class="eab gold" onclick="playerProvideAid(${c.id})">🎁 Provide Aid</button><button class="eab gold" onclick="openGiftModal(${c.id})" title="Give units, resources, goods or nukes">🎖️ Gift</button>${giftTerritoryBtn(c)}
       <button class="eab" style="border-color:var(--red);color:var(--red2);background:rgba(255,77,94,.08);" onclick="denounceCountry(${c.id})">📢 Denounce</button>
       <button class="eab danger" style="margin-left:auto;" onclick="pDiplo(${c.id},'war')">⚔️ Declare War</button>`;
   } else if(embActive){
@@ -12464,7 +12466,7 @@ function diploCard(p, c, inline=false){
       : (pend('trade') || `<button class="eab primary" onclick="embassyAction('${c.abbr}','trade')">📦 Open Trade · ${ed}d${isAlly?` <span style="font-size:var(--fs-xs);">(ally +${Math.round(ALLY_TRADE_BONUS*100)}%)</span>`:''}</button>`);
 
     actions = `${allyBtn}${pactBtn}${tradeBtn}
-      <button class="eab gold" onclick="playerProvideAid(${c.id})">🎁 Provide Aid</button>${giftTerritoryBtn(c)}
+      <button class="eab gold" onclick="playerProvideAid(${c.id})">🎁 Provide Aid</button><button class="eab gold" onclick="openGiftModal(${c.id})" title="Give units, resources, goods or nukes">🎖️ Gift</button>${giftTerritoryBtn(c)}
       <button class="eab" style="border-color:var(--red);color:var(--red2);background:rgba(255,77,94,.08);" onclick="denounceCountry(${c.id})">📢 Denounce</button>
       <button class="eab danger" onclick="pDiplo(${c.id},'war')">⚔️ War</button>`;
   }
@@ -18158,6 +18160,112 @@ function unionButtonsHTML(c){
   </div>`;
 }
 
+// ═══ GIFTS — hand over military units, strategic resources, goods or even nuclear weapons. The bigger the gift for
+// their economy, the more they value it. Arming someone has side effects: their enemies resent you, arming a
+// country under a UN arms embargo is a violation, and handing a non-nuclear state the bomb shocks the world. ═══
+const GIFT_UNITS = ['ground_troops','artillery','mechanized_vehicles','fighters','bombers','submarines','carrier_fleets'];
+function giftUnitValue(k){ return (UNIT_RECIPE[k]?.usd||0)/Math.max(1, MILITARY_UNITS[k]?.addCount||1); }            // $B per unit
+function giftNrValue(k){ return (marketPrice(k)||0)/1e9; }                                                            // $B per unit
+function giftGoodValue(k){ return (GOODS[k]?.product?.price||0)/1e9; }
+const GIFT_NUKE_VALUE = 0.6;                                                                                          // $B each (missile + warhead)
+function openGiftModal(id){
+  const p=G.player, c=CTRY[id]; if(!p||!c||c===p) return;
+  if(c.annexedBy){ addEv('w','🎁 Gift',`${c.name} is no longer independent.`); return; }
+  if(p.wars?.has(c.id)){ addEv('w','🎁 Gift',`You are at war with ${c.name}.`); return; }
+  document.getElementById('gift-modal')?.remove(); pauseForModal();
+  const M=document.createElement('div'); M.id='gift-modal'; M.dataset.cid=id;
+  M.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:9400;display:flex;align-items:center;justify-content:center;';
+  M.addEventListener('click',e=>{ if(e.target===M){ M.remove(); resumeFromModal(); } });
+  const row=(key,ico,name,have,unitLbl,val,note)=>`<div style="display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:center;padding:5px 0;border-bottom:1px solid var(--border)">
+      <span style="font-size:17px">${ico}</span>
+      <div style="min-width:0"><div style="font-size:var(--fs-sm);color:var(--text);font-weight:600">${name}</div>
+        <div style="font-size:var(--fs-xs);color:var(--text3)">you have ${fmtNum(Math.floor(have))}${unitLbl?' '+unitLbl:''} · ${val*1e9<1e6?fmtUSD(val*1e9):fmtShort(val)} each${note?` · ${note}`:''}</div></div>
+      <div style="display:flex;gap:4px;align-items:center">
+        <input type="number" min="0" max="${Math.floor(have)}" step="1" value="0" data-gk="${key}" data-max="${Math.floor(have)}" data-val="${val}" oninput="giftPreview()" style="width:92px;background:var(--bg4);border:1px solid var(--border2);color:#e8fbff;padding:4px 6px;border-radius:3px;font-size:var(--fs-sm)">
+        <button class="eab" style="font-size:11px;padding:2px 6px" onclick="giftFill('${key}',0.1)">10%</button>
+        <button class="eab" style="font-size:11px;padding:2px 6px" onclick="giftFill('${key}',1)">All</button>
+      </div></div>`;
+  const units=GIFT_UNITS.filter(k=>availableUnits(p,k)>=1).map(k=>{ const navalBlock=MILITARY_UNITS[k]?.naval && c.isLandlocked;
+      return navalBlock?'':row('u:'+k, MILITARY_UNITS[k].ico, MILITARY_UNITS[k].name, availableUnits(p,k), '', giftUnitValue(k), k==='ground_troops'?'garrison stays home':''); }).join('');
+  const nr=Object.keys(NR).filter(k=>(p.nr_stock?.[k]||0)>=1).map(k=>row('r:'+k, NR[k].ico, NR[k].name, p.nr_stock[k], NR[k].unit||'', giftNrValue(k))).join('');
+  const gd=Object.keys(GOODS).filter(k=>(p.gd_stock?.[k]||0)>=1).map(k=>row('g:'+k, GOODS[k].ico||'📦', GOODS[k].name||k, p.gd_stock[k], GOODS[k].product?.unit||'', giftGoodValue(k))).join('');
+  const nk=(p.nukes||0)>=1 ? row('n:icbm','☢️','ICBM (nuclear warhead)', p.nukes, '', GIFT_NUKE_VALUE, hasNukes(c)?'they are already a nuclear power':'<b style="color:var(--red2)">proliferation</b>') : '';
+  const sec=(t,h)=>h?`<div style="font-size:var(--fs-xs);color:var(--text3);text-transform:uppercase;letter-spacing:.1em;margin:10px 0 2px">${t}</div>${h}`:'';
+  M.innerHTML=`<div style="background:var(--bg2);border:1px solid var(--border2);border-radius:6px;width:560px;max-width:96vw;max-height:90vh;display:flex;flex-direction:column;box-shadow:0 8px 40px rgba(0,0,0,.8)">
+    <div style="padding:14px 18px 10px;border-bottom:1px solid var(--border2);background:linear-gradient(135deg,rgba(200,168,75,.12),transparent)">
+      <div style="font-size:var(--fs-xs);color:var(--text3);text-transform:uppercase;letter-spacing:.12em">Send a gift</div>
+      <div style="font-family:'IBM Plex Sans Condensed',sans-serif;font-size:var(--fs-xl);color:var(--gold);font-weight:700">🎁 ${p.flag} ${p.name} → ${c.flag} ${c.name}</div>
+      <div style="font-size:var(--fs-xs);color:var(--text2);margin-top:3px">Relations ${Math.round(c.rels[p.id]??50)} · GDP ${fmtShort(c.gdp)}${c.wars?.size?` · at war with ${[...c.wars].map(i=>CTRY[i]?.name).filter(Boolean).slice(0,3).join(', ')}`:''}${armsEmbargoed(c)?' · <b style="color:var(--red2)">under UN arms embargo</b>':''}</div>
+    </div>
+    <div style="padding:6px 18px;overflow-y:auto;flex:1">
+      ${sec('🪖 Military units',units)}${sec('☢️ Nuclear weapons',nk)}${sec('⛏️ Strategic resources',nr)}${sec('📦 Goods',gd)}
+      ${!units&&!nr&&!gd&&!nk?`<div style="padding:20px;text-align:center;color:var(--text3)">You have nothing to give right now: build units, mine resources or make goods first.</div>`:''}
+    </div>
+    <div style="padding:10px 18px 14px;border-top:1px solid var(--border2)">
+      <div id="gift-sum" style="font-size:var(--fs-sm);color:var(--text2);min-height:36px"></div>
+      <div style="display:flex;gap:6px;margin-top:8px"><button class="eab gold" style="flex:1" id="gift-go" onclick="sendGift()">🎁 Send gift</button>
+        <button class="eab" onclick="document.getElementById('gift-modal')?.remove();resumeFromModal();">Cancel</button></div>
+    </div></div>`;
+  document.body.appendChild(M); giftPreview();
+}
+function giftFill(key, f){ const el=document.querySelector(`#gift-modal input[data-gk="${key}"]`); if(!el) return; el.value=Math.floor(+el.dataset.max*f); giftPreview(); }
+function giftPicked(){
+  const out=[]; document.querySelectorAll('#gift-modal input[data-gk]').forEach(el=>{ const q=Math.max(0,Math.min(+el.dataset.max, Math.floor(+el.value||0))); if(q>0) out.push({ key:el.dataset.gk, q, val:q*(+el.dataset.val) }); });
+  return out;
+}
+function giftEffects(p, c, items){
+  const value=items.reduce((s,i)=>s+i.val,0), mil=items.filter(i=>i.key.startsWith('u:')).reduce((s,i)=>s+i.val,0), nukes=items.filter(i=>i.key==='n:icbm').reduce((s,i)=>s+i.q,0);
+  let gain=value>0 ? Math.min(45, aidRelGain(c, value)*(mil>value*0.5?1.2:0.9)) : 0;
+  if(nukes) gain=Math.min(60, gain+20+Math.min(15,nukes*3));
+  const warn=[];
+  if((mil>0||nukes) && armsEmbargoed(c)) warn.push(`breaks the UN arms embargo on ${c.name}: +15 infamy, members turn on you`);
+  if((mil>0||nukes) && c.wars?.size){ const foes=[...c.wars].map(i=>CTRY[i]).filter(Boolean); warn.push(`${foes.slice(0,3).map(f=>f.name).join(', ')} will resent you for arming their enemy`); }
+  if(nukes && !hasNukes(c)) warn.push(`nuclear proliferation: the world recoils (−10 relations with most countries, +25 infamy), sanctions likely; ${c.name} becomes a nuclear power`);
+  else if(nukes) warn.push('handing over warheads unsettles everyone (−3 relations worldwide, +5 infamy)');
+  return { value, mil, nukes, gain, warn };
+}
+function giftPreview(){
+  const M=document.getElementById('gift-modal'); if(!M) return; const p=G.player, c=CTRY[+M.dataset.cid]; if(!c) return;
+  const items=giftPicked(), E=giftEffects(p,c,items), el=document.getElementById('gift-sum');
+  if(!items.length){ el.innerHTML='<span style="color:var(--text3)">Choose what to give. Their gratitude depends on how much it is worth to an economy their size.</span>'; document.getElementById('gift-go').disabled=true; return; }
+  document.getElementById('gift-go').disabled=false;
+  el.innerHTML=`Worth <b style="color:var(--gold)">${fmtShort(E.value)}</b> · their relations with you <b style="color:var(--green)">+${E.gain.toFixed(1)}</b> (now ${Math.round(c.rels[p.id]??50)})
+    ${E.warn.map(w=>`<div style="color:var(--red2);font-size:var(--fs-xs);margin-top:2px">⚠️ ${w}</div>`).join('')}`;
+}
+function sendGift(ok){
+  const M=document.getElementById('gift-modal'); if(!M) return; const p=G.player, c=CTRY[+M.dataset.cid]; if(!p||!c) return;
+  const items=giftPicked(); if(!items.length) return;
+  const E=giftEffects(p,c,items);
+  if(E.nukes && !ok) return hudConfirm(`☢️ Give ${E.nukes} nuclear weapon${E.nukes>1?'s':''} to ${mEsc(c.name)}?`, E.warn.join('<br>')||'They will control these warheads.', 'Hand them over', ()=>sendGift(true), true);
+  const got=[];
+  items.forEach(({key,q})=>{ const [t,k]=key.split(':');
+    if(t==='u'){ const n=Math.min(q, availableUnits(p,k)); if(n<=0) return; p.mil_units[k]-=n; c.mil_units[k]=(c.mil_units[k]||0)+n; (c.giftedUnits=c.giftedUnits||{})[k]=(c.giftedUnits[k]||0)+n; got.push(`${fmtNum(n)} ${MILITARY_UNITS[k].name.toLowerCase()}`); }
+    if(t==='r'){ const n=Math.min(q, p.nr_stock[k]||0); if(n<=0) return; p.nr_stock[k]-=n; (c.nr_stock=c.nr_stock||{})[k]=(c.nr_stock[k]||0)+n; got.push(`${fmtNum(n)} ${NR[k].unit||''} ${NR[k].name.toLowerCase()}`); }
+    if(t==='g'){ const n=Math.min(q, p.gd_stock[k]||0); if(n<=0) return; p.gd_stock[k]-=n; (c.gd_stock=c.gd_stock||{})[k]=(c.gd_stock[k]||0)+n; got.push(`${fmtNum(n)} ${(GOODS[k].name||k).toLowerCase()}`); }
+    if(t==='n'){ const n=Math.min(q, p.nukes||0); if(n<=0) return; p.nukes-=n; if((p.nukes0||0)>p.nukes) p.nukes0=p.nukes;
+      const wasNuc=hasNukes(c); c.nukes=(c.nukes||0)+n; c.nukes0=(c.nukes0||0)+n; if(!c.atomic) c.atomic={ start:G.totalDays, until:G.totalDays, done:true }; else c.atomic.done=true;
+      got.push(`${n} ICBM${n>1?'s':''}`);
+      if(!wasNuc){ p.infamy=(p.infamy||0)+25; CLIST.forEach(x=>{ if(x!==p && x!==c && !x.annexedBy) relShift(x,p, x.allies?.has(c.id)?-3:-10); });
+        addWorldEv('w','☢️ Proliferation',`${p.flag}${p.name} hands nuclear weapons to ${c.flag}${c.name}. ${c.name} is now a nuclear power.`,'☢️',c.flag);
+        if(Math.random()<0.5){ const P=getUNCouncil().filter(m=>m.permanent && m.c!==p && m.c!==c && (m.c.rels[p.id]??50)<50).map(m=>m.c)[0]; if(P) setTimeout(()=>{ try{ proposeUNResolution('sanctions', p.id, P, 2); }catch(e){} }, 600); } }
+      else { p.infamy=(p.infamy||0)+5; CLIST.forEach(x=>{ if(x!==p && x!==c && !x.annexedBy && Math.random()<0.6) relShift(x,p,-3); }); } }
+  });
+  if(!got.length) return;
+  if(E.mil>0||E.nukes){ calcMilStrength(p); calcMilStrength(c); }
+  if((E.mil>0||E.nukes) && armsEmbargoed(c)){ p.infamy=(p.infamy||0)+15; unMembers().forEach(x=>{ if(x!==p && x!==c && Math.random()<0.5) relShift(x,p,-4); }); addWorldEv('w','⚔️ Embargo Broken',`${p.flag}${p.name} ships weapons to ${c.flag}${c.name} in breach of the UN arms embargo.`,p.flag,'⚔️'); }
+  if(E.mil>0||E.nukes) [...(c.wars||[])].map(i=>CTRY[i]).filter(Boolean).forEach(f=>{ relShift(f,p,-Math.min(20, 4+aidRelGain(f, E.mil+E.nukes*GIFT_NUKE_VALUE)*0.8)); remember(f,'war',-6,`you armed our enemy ${c.name} (${G.year})`); });
+  c.rels[p.id]=Math.min(100,(c.rels[p.id]??50)+E.gain); if(c.relBase) c.relBase[p.id]=Math.min(100,(c.relBase[p.id]??50)+E.gain*0.3);
+  p.rels[c.id]=Math.min(100,(p.rels[c.id]??50)+E.gain/2);
+  remember(c,'aid',Math.min(12,E.gain/2),`you gave us ${got.slice(0,2).join(' and ')} (${G.year})`);
+  M.remove(); resumeFromModal();
+  addEv('d','🎁 Gift Delivered',`${c.flag}${c.name} received ${got.join(', ')} (worth ${fmtShort(E.value)}). Their relations with you +${E.gain.toFixed(1)} (now ${Math.round(c.rels[p.id])}).`);
+  addWorldEv('d','🎁 Gift',`${p.flag}${p.name} sends ${E.nukes?'nuclear weapons':E.mil>E.value*0.5?'military equipment':'supplies'} to ${c.flag}${c.name}.`,p.flag,'🎁');
+  try{ renderMilitary(); renderNation(); renderDiplo(); if(isMob()&&document.getElementById('csheet')?.dataset.cid==String(c.id)) showCountrySheet(c.id); }catch(e){}
+  colorMap(); topbarUpdate();
+}
+function giftButtonHTML(c){ const p=G.player; if(!p||!c||c===p||c.annexedBy||p.wars?.has(c.id)) return '';
+  return `<button class="eab gold" style="width:100%;margin:-2px 0 7px" onclick="openGiftModal(${c.id})" title="Give military units, resources, goods or nuclear weapons">🎁 Send a Gift <span style="opacity:.75;font-size:var(--fs-xs)">units · resources · goods · nukes</span></button>`; }
+
 // Weekly war simulation + AI peace-seeking
 function tickWars(){ const g=tickWarsGen(); while(!g.next().done){} }
 function* tickWarsGen(){
@@ -20308,7 +20416,7 @@ function showCountrySheet(id){
     const intel=csBtn('🕵️','INTEL',`G.intelTargetId=${c.id};mobGo('intel')`);
     const aid=csBtn('🎁','AID',`playerProvideAid(${c.id})`);
     if(c.vassalOf===p.abbr){
-      acts=aid+csBtn('🤝','JOIN US',`openUnionModal(${c.id})`,'ok')+((G.playerLoans||[]).some(l=>l.borrowerId===c.id)?csBtn('🕊️','FORGIVE',`forgiveLoansOf(${c.id})`,'ok'):'')+csBtn('📋','DETAILS',`selCtry(${c.id})`)+intel;
+      acts=aid+csBtn('🎖️','GIFT',`openGiftModal(${c.id})`)+csBtn('🤝','JOIN US',`openUnionModal(${c.id})`,'ok')+((G.playerLoans||[]).some(l=>l.borrowerId===c.id)?csBtn('🕊️','FORGIVE',`forgiveLoansOf(${c.id})`,'ok'):'')+csBtn('📋','DETAILS',`selCtry(${c.id})`)+intel;
     } else if(c.vassalOf && !atWar){
       acts=aid+csBtn('⚔️','WAR',`pDiplo(${c.id},'war')`,'war')+intel+csBtn('📋','DETAILS',`selCtry(${c.id})`);
     } else if(atWar){
@@ -20329,7 +20437,7 @@ function showCountrySheet(id){
       else if(isAlly) ally=pend('pact')?csBtn('✉️','ENVOY','','',true):(c.rels[p.id]??50)>=PACT_MIN_REL?csBtn('🛡️','PACT',`embassyAction('${c.abbr}','pact');setTimeout(()=>${rr()},50)`):csBtn('🛡️','PACT','','',true,`Their relations must reach ${PACT_MIN_REL}`);
       else ally=pend('ally')?csBtn('✉️','ENVOY','','',true):csBtn('🤝','ALLY',`embassyAction('${c.abbr}','ally');setTimeout(()=>${rr()},50)`);
       const war=csBtn('⚔️','WAR',`mobConfirmWar(${c.id})`,'war');
-      acts=trade+aid+ally+csBtn('📞','CALL',`callLeader(${c.id})`)+intel+csBtn('🤝','JOIN US',`openUnionModal(${c.id})`,'',false,'Propose a union or issue an ultimatum')
+      acts=trade+aid+csBtn('🎖️','GIFT',`openGiftModal(${c.id})`,'',false,'Give units, resources, goods or nukes')+ally+csBtn('📞','CALL',`callLeader(${c.id})`)+intel+csBtn('🤝','JOIN US',`openUnionModal(${c.id})`,'',false,'Propose a union or issue an ultimatum')
         +((G.playerLoans||[]).some(l=>l.borrowerId===c.id)?csBtn('🕊️','FORGIVE',`forgiveLoansOf(${c.id})`,'ok',false,'Forgive the loans you gave them'):'')+war;
     }
   }
@@ -20450,7 +20558,7 @@ document.addEventListener('DOMContentLoaded', mobileSetup);
 // ═══ ANDROID APP: version stamp and self-update ═══
 // The same page runs on claude.ai and inside the Android app (window.AtlasApp). In the app it checks the
 // update server on start (and from the menu), downloads a newer game file and offers to restart into it.
-const ATLAS_BUILD = 219;
+const ATLAS_BUILD = 220;
 // ── PC / Mac app: the game's own website (GitHub Pages) installs as a desktop app from Chrome or Edge ──
 const IS_WEBAPP = /\.github\.io$/i.test(location.hostname);
 const IS_INSTALLED = (()=>{ try{ return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches; }catch(e){ return false; } })();

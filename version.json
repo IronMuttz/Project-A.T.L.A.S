@@ -1,7 +1,7 @@
 {
-  "version": 219,
+  "version": 220,
   "file": "index.html",
   "minApp": 1,
   "apk": "https://github.com/IronMuttz/Project-A.T.L.A.S/raw/main/ATLAS.apk",
-  "notes": "v219: Fixes for denouncing. Relations at 0 now show as 0 in the Foreign tab (they used to read as 50 because of a bug that treated 0 as \"unknown\"; the same bug also affected a few AI decisions and the UN tab). Country cards now show how that country feels about you. Repeated insults escalate: after 3 denouncements in six months they expel your diplomats and cut trade. A country at rock-bottom relations that you keep denouncing will eventually declare war even if it can't win (3 insults ≈ 1% a day, 6+ ≈ 4% a day). It digs in rather than invading, and you can strike back with no infamy."
+  "notes": "v220: Send gifts. Select any country (or open its Foreign card, or tap GIFT on phones) and choose 🎁 Send a Gift. You can give individual military units (troops, artillery, armour, fighters, bombers, submarines, carriers), strategic resources from your stockpiles, goods, and even nuclear weapons. The window shows what it's worth and how much their relations with you will rise; the bigger the gift for their economy, the more they value it. Warnings show the side effects. Arming a country makes its enemies resent you, and arming one under a UN arms embargo breaks it (+15 infamy). Giving nukes to a non-nuclear state is proliferation: the world recoils (−10 relations, +25 infamy, sanctions likely) and the country becomes a nuclear power. AI countries keep the units you give them."
 }
