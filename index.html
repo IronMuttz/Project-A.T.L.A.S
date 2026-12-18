@@ -2116,161 +2116,444 @@ const POWER_PLANTS = {
   solar:   { name:'Solar Farm',          ico:'☀️', mw:300,  cost:0.5, desc:'Photovoltaic arrays. Low cost, no fuel needed.',        color:'#f0c040',
     fuel:null, fuelPerDay:0 },
 };
-// ═══ PUBLIC INFRASTRUCTURE — built like power plants. Coverage = buildings ÷ what your population needs;
-// the benefit saturates past full coverage. Upkeep is paid every day and scales with local wages. ═══
+// ═══ BUILDINGS — each ministry's construction, bought like power plants and with no limit. Coverage = what you've
+// built ÷ what your population needs. Up to 100% the benefit climbs fast; past it every extra building still helps,
+// but less and less. Upkeep is paid every day and rises with wages. (Older capped investments of these kinds were
+// converted into buildings; `legacy` feeds the formulas that used them, `mig` only converts old counts.) ═══
+const _lg=(id,max,cost,maint)=>({id,max,cost,maint});
+const _r=v=>Math.round(v), _f1=v=>(Math.round(v*10)/10).toFixed(1), _f2=v=>(Math.round(v*100)/100).toFixed(2);
 const INFRA = {
-  police:    { name:'Police Station',        ico:'🚓', min:'interior',    cost:0.25, upkeep:0.15, per:1.5,
-               desc:'Patrols, detectives and rapid response. Cuts crime and terror risk, steadies the streets.',
-               fx:s=>`−${Math.round(24*s)} crime · −${Math.round(20*s)}% terror risk · +${(3*s).toFixed(1)}% stability` },
-  fire:      { name:'Fire & Rescue Station', ico:'🚒', min:'interior',    cost:0.18, upkeep:0.12, per:2,
-               desc:'Firefighters, paramedics and search-and-rescue teams. Disasters do far less damage.',
-               fx:s=>`−${Math.round(25*s)}% disaster damage · +${(0.6*s).toFixed(1)}% happiness` },
-  park:      { name:'Public Park',           ico:'🌳', min:'environment', cost:0.10, upkeep:0.05, per:1,
-               desc:'Green space, urban forest and wetlands. Cleaner air, happier and healthier citizens.',
-               fx:s=>`+${Math.round(14*s)} environment · +${(1.5*s).toFixed(1)}% happiness · +${(0.3*s).toFixed(2)}% pop growth` },
-  water:     { name:'Water Treatment Plant', ico:'💧', min:'environment', cost:0.6,  upkeep:0.4,  per:6,
-               desc:'Clean drinking water and sewage treatment. Fewer outbreaks, healthier growth.',
-               fx:s=>`−${Math.round(30*s)}% epidemic damage · +${Math.round(5*s)} environment · +${(0.4*s).toFixed(2)}% pop growth` },
-  airport:   { name:'Airport',               ico:'✈️', min:'transport',   cost:4,    upkeep:2.5,  per:20,
-               desc:'Runways, terminals and air-cargo hubs. Faster airlifts and freight handling, more trade and tourists.',
-               fx:s=>`+${Math.round(60*s)}% air deployment speed · −${(1*s).toFixed(1)} day cargo handling · +${(4*s).toFixed(1)}% trade · +${Math.round(12*s)}% tourists` },
-  spaceport: { name:'Spaceport',             ico:'🚀', min:'transport',   cost:30,   upkeep:18,   max:6,
-               desc:'Orbital and suborbital cargo launch sites. Every spaceport speeds freight to every partner.',
-               fx:s=>`+${Math.round(30*s)}% sea & +${Math.round(20*s)}% land freight speed · +${Math.round(30*s)}% airlift speed · +${(2*s).toFixed(1)}% GDP growth` },
-  datacentre:{ name:'Data Centre',           ico:'🖥️', min:'industry',    cost:2,    upkeep:1.5,  per:12,
-               desc:'Hyperscale compute and fibre backbones. Grows the digital economy and hardens networks against cyber attacks.',
-               fx:s=>`+${(1.2*s).toFixed(1)}% GDP growth · +${(2*s).toFixed(1)}% trade · +${Math.round(15*s)}% counter-intel & cyber defence` },
+  // ── Transport ──
+  roads:      { min:'transport', name:'Road Network',          ico:'🛣️', per:3,  legacy:_lg('roads',20,8,50000),
+                desc:'Paved roads linking towns, farms and ports.',
+                fx:s=>`+${_r(15*s)}% land freight & +${_r(12*s)}% troop speed · more trade, faster building` },
+  highway:    { min:'transport', name:'Motorway',              ico:'🚗', per:8,  cost:2.5, upkeep:1.2,
+                desc:'Multi-lane highways between your cities and borders.',
+                fx:s=>`+${_r(25*s)}% land freight & +${_r(20*s)}% troop speed · +${_f1(1.5*s)}% trade · +${_f1(0.5*s)}% build speed` },
+  railroad:   { min:'transport', name:'Railway',               ico:'🚂', per:6,  legacy:_lg('railroad',15,15,100000),
+                desc:'Freight and passenger rail.',
+                fx:s=>`+${_r(25*s)}% land freight & +${_r(30*s)}% troop speed · GDP and trade` },
+  subway:     { min:'transport', name:'Metro Line',            ico:'🚇', per:10, legacy:_lg('subway',10,12,80000),
+                desc:'Urban rapid transit for your big cities.',
+                fx:s=>`+${_f1(Math.min(2,2*s))}% happiness · pop growth · trade` },
+  port:       { min:'transport', name:'Seaport',               ico:'⚓', per:25, legacy:_lg('port',6,20,150000), coastal:true,
+                desc:'Container terminals and deep-water berths.',
+                fx:s=>`+${_r(30*s)}% sea freight & +${_r(25*s)}% sealift speed · more trade` },
+  airport:    { min:'transport', name:'Airport',               ico:'✈️', per:20, cost:4,  upkeep:2.5, mig:{id:'airport',max:5},
+                desc:'Runways, terminals and air-cargo hubs. More trade and tourists.',
+                fx:s=>`+${_r(50*s)}% airlift speed · −${_f1(0.8*s)} day cargo handling · +${_f1(3.2*s)}% trade · +${_r(10*s)}% tourists` },
+  spaceport:  { min:'transport', name:'Spaceport',             ico:'🚀', per:50, cost:30, upkeep:18,  mig:{id:'spaceport',max:2},
+                desc:'Orbital and suborbital cargo launch sites. Speeds freight to every partner.',
+                fx:s=>`+${_r(25*s)}% sea & +${_r(15*s)}% land freight · +${_r(25*s)}% airlift · +${_f1(1.6*s)}% GDP growth` },
+  // ── Education ──
+  daycare:    { min:'education', name:'Daycare & Preschool',   ico:'🧸', per:1.5, cost:0.05, upkeep:0.03,
+                desc:'Early learning, and parents free to work.',
+                fx:s=>`+${_f1(4*s)} education · +${_f1(0.4*s)}% happiness · +${_f2(0.15*s)}% pop growth` },
+  school:     { min:'education', name:'Schools',               ico:'🏫', per:2,  legacy:_lg('school',25,6,15000),
+                desc:'Primary and secondary schools.',
+                fx:s=>`+${_f1(9*s)} education rate` },
+  library:    { min:'education', name:'Public Library',        ico:'📖', per:4,  legacy:_lg('library',20,4,8000),
+                desc:'Libraries and reading rooms in every district.',
+                fx:s=>`+${_f1(2*s)} education rate` },
+  vocational: { min:'education', name:'Vocational College',    ico:'🛠️', per:5,  legacy:_lg('vocational',15,8,25000),
+                desc:'Trades and technical training for factory work.',
+                fx:s=>`+${_f1(4*s)} education rate · skilled factory workers` },
+  university: { min:'education', name:'University',            ico:'🎓', per:8,  legacy:_lg('university',8,20,150000),
+                desc:'Degrees, graduate schools and engineers.',
+                fx:s=>`+${_f1(7*s)} education rate` },
+  research:   { min:'education', name:'Research Centre',       ico:'🔬', per:15, cost:3,  upkeep:2,
+                desc:'National labs and science parks.',
+                fx:s=>`+${_f1(4*s)} education · +${_f1(2*s)}% build speed · +${_f1(0.8*s)}% GDP growth` },
+  // ── Housing (care and amenities; homes are built in the housing panel) ──
+  aged_care:  { min:'housing',   name:'Old Age Home',          ico:'👴', per:4,  legacy:_lg('aged_care',10,6,15000),
+                desc:'Residential care for the elderly.',
+                fx:s=>`+${_f1(Math.min(2,2*s))}% happiness · +${_f1(0.5*s)} approval` },
+  parking:    { min:'housing',   name:'Parking Complex',       ico:'🅿️', per:3,  legacy:_lg('parking',15,3,5000),
+                desc:'Multi-storey parking in crowded city centres.',
+                fx:s=>`+${_f1(0.5*s)}% happiness` },
+  apt:        { min:'housing', house:true, name:'Apartment District',  ico:'🏢', cost:1.5, upkeep:0.15,
+                desc:'Dense mid-rise blocks. The cheapest way to house people.' },
+  suburb:     { min:'housing', house:true, name:'Suburban Development', ico:'🏡', cost:2.6, upkeep:0.2,
+                desc:'Family homes with gardens. Costs more, but people are happier.' },
+  social:     { min:'housing', house:true, name:'Social Housing',      ico:'🏘️', cost:1.0, upkeep:0.35,
+                desc:'Subsidised rents for low-income families. Narrows inequality and wins approval.' },
+  // ── Health ──
+  clinic:     { min:'health',    name:'Health Clinic',         ico:'⚕️', per:2,  legacy:_lg('clinic',25,6,15000),
+                desc:'Neighbourhood GP and maternity clinics.',
+                fx:s=>`happier, healthier citizens · −${_r(Math.min(37,37*s))}% epidemic damage (with pharmacies)` },
+  pharmacy:   { min:'health',    name:'Pharmacy',              ico:'💊', per:2,  legacy:_lg('pharmacy',20,4,8000),
+                desc:'Medicines within reach of every home.',
+                fx:s=>`−${_r(Math.min(20,20*s))}% epidemic damage · health index` },
+  hospital:   { min:'health',    name:'General Hospital',      ico:'🏥', per:5,  legacy:_lg('hospital',15,15,75000),
+                desc:'Emergency, surgery and intensive care.',
+                fx:s=>`+${_f1(Math.min(2,30*s*0.04))}% pop growth · −${_r(Math.min(30,30*s))}% epidemic damage` },
+  research_h: { min:'health',    name:'Medical Research Institute', ico:'🧬', per:25, legacy:_lg('research_h',5,20,150000),
+                desc:'Vaccines, trials and medical science.',
+                fx:s=>`−${_r(Math.min(15,15*s))}% epidemic damage · health index` },
+  // ── Sports ──
+  football_stad:  { min:'sports', name:'Football Stadium',     ico:'⚽', per:8,  legacy:_lg('football_stad',10,15,75000),
+                desc:'Club and national-team grounds.', fx:s=>`+${_f1(15*s)} sports index · happiness` },
+  basketball_are: { min:'sports', name:'Basketball Arena',     ico:'🏀', per:6,  legacy:_lg('basketball_are',10,10,35000),
+                desc:'Indoor arenas and youth courts.', fx:s=>`+${_f1(10*s)} sports index · happiness` },
+  cricket_ground: { min:'sports', name:'Cricket Ground',       ico:'🏏', per:10, legacy:_lg('cricket_ground',8,12,50000),
+                desc:'Test and club cricket grounds.', fx:s=>`+${_f1(9.6*s)} sports index · happiness` },
+  golf_course:    { min:'sports', name:'Golf Course',          ico:'⛳', per:12, legacy:_lg('golf_course',6,8,25000),
+                desc:'Championship and public courses. Tourism.', fx:s=>`+${_f1(3.6*s)} sports index · happiness` },
+  olympic_center: { min:'sports', name:'Olympic Training Centre', ico:'🥇', per:40, legacy:_lg('olympic_center',4,20,150000),
+                desc:'Elite coaching for every Olympic sport.', fx:s=>`+${_f1(12*s)} sports index · happiness` },
+  // ── Interior ──
+  police:     { min:'interior',    name:'Police Station',        ico:'🚓', per:1.5, cost:0.25, upkeep:0.15, mig:{id:'police',max:25},
+                desc:'Patrols, detectives and rapid response.',
+                fx:s=>`−${_r(20*s)} crime · −${_r(16*s)}% terror risk · +${_f1(2.5*s)}% stability` },
+  fire:       { min:'interior',    name:'Fire & Rescue Station', ico:'🚒', per:2,   cost:0.18, upkeep:0.12,
+                desc:'Firefighters, paramedics and search-and-rescue.',
+                fx:s=>`−${_r(20*s)}% disaster damage · +${_f1(0.5*s)}% happiness` },
+  // ── Environment ──
+  park:       { min:'environment', name:'Public Park',           ico:'🌳', per:1,   cost:0.10, upkeep:0.05, mig:{id:'nat_park',max:15},
+                desc:'Green space, urban forest and wetlands.',
+                fx:s=>`+${_r(12*s)} environment · +${_f1(1.2*s)}% happiness · +${_f2(0.25*s)}% pop growth` },
+  water:      { min:'environment', name:'Water Treatment Plant', ico:'💧', per:6,   cost:0.6,  upkeep:0.4,
+                desc:'Clean drinking water and sewage treatment.',
+                fx:s=>`−${_r(25*s)}% epidemic damage · +${_r(4*s)} environment · +${_f2(0.3*s)}% pop growth` },
+  // ── Industry ──
+  datacentre: { min:'industry',    name:'Data Centre',           ico:'🖥️', per:12,  cost:2,    upkeep:1.5,
+                desc:'Hyperscale compute and fibre. Hardens networks against cyber attacks.',
+                fx:s=>`+${_f1(1*s)}% GDP growth · +${_f1(1.6*s)}% trade · +${_r(12*s)}% cyber defence` },
 };
 const INFRA_KEYS = Object.keys(INFRA);
-const INVEST_UPKEEP_MULT = 4;                    // ministry investments cost this × their listed upkeep, × local wages
+const HOUSE_KEYS = INFRA_KEYS.filter(k=>INFRA[k].house);
+const BUILD_KEYS = INFRA_KEYS.filter(k=>!INFRA[k].house);
+const INV_LEGACY = {};   // ministry → [[building, old investment id, old max]]
+BUILD_KEYS.forEach(k=>{ const d=INFRA[k]; if(d.legacy) (INV_LEGACY[d.min]=INV_LEGACY[d.min]||[]).push([k,d.legacy.id,d.legacy.max]); });
+const INVEST_UPKEEP_MULT = 4;                    // remaining ministry investments cost this × their listed upkeep, × local wages
+const _S1 = 1-Math.exp(-1.6);
+// Benefit of a coverage level: 50% → 0.69, 100% → 1, 200% → 1.24, 500% → 1.56, 1000% → 1.81 (never stops, always slows)
+function covS(c){ c=Math.max(0,c||0); return c<=1 ? (1-Math.exp(-1.6*c))/_S1 : 1+0.35*Math.log(c); }
 function infraWage(p){ return Math.max(0.15, Math.min(25, gdppc(p)/15)); }          // running costs follow salaries (≈ a share of GDP)
 function investUpkeepMult(p){ return Math.max(1.5, INVEST_UPKEEP_MULT*infraWage(p)); }
 function infraCostScale(p){ return Math.max(0.6, Math.min(5, Math.sqrt(infraWage(p)))); }
-function infraNeed(p, k){ const d=INFRA[k]; return d.max ? d.max : Math.max(1, Math.round((p.pop||1)/d.per)); }
+function infraNeed(p, k){ const d=INFRA[k]; return d.house ? housingNeed(p) : Math.max(1, Math.round((p.pop||1)/d.per)); }
 function infraCount(p, k){ return p?.infra?.[k]||0; }
 function infraCov(p, k){ return infraCount(p,k)/infraNeed(p,k); }
-// 0 → 1: 50% coverage gives ~55% of the benefit, 100% gives ~80%, 150% ~91%. Spaceports add linearly.
-function infraSat(p, k){ if(!p?.infra) return 0; const c=Math.min(2, infraCov(p,k)); return INFRA[k].max ? Math.min(1,c) : 1-Math.exp(-1.6*c); }
-function infraCostEach(p, k){ return INFRA[k].cost*infraCostScale(p); }               // $B
-function infraUpkeepEach(p, k){ return INFRA[k].upkeep*infraWage(p)/1000; }         // $B per day
+function infraSat(p, k){ return p?.infra?.[k] ? covS(infraCov(p,k)) : 0; }
+function infraBaseCost(d){ if(d.cost!=null) return d.cost; const L=d.legacy; return Math.max(3,Math.round(L.cost*0.5))*L.max/(150/d.per); }        // $B
+function infraBaseUpkeep(d){ if(d.upkeep!=null) return d.upkeep; const L=d.legacy; return (L.maint||0)*L.max/(150/d.per)/1e6*10; }               // $M/day
+function infraCostEach(p, k){ return infraBaseCost(INFRA[k])*infraCostScale(p); }                 // $B
+function infraUpkeepEach(p, k){ return infraBaseUpkeep(INFRA[k])*infraWage(p)/1000; }            // $B per day
 function infraUpkeepDaily(p){ if(!p?.infra) return 0; let s=0; INFRA_KEYS.forEach(k=>{ const n=p.infra[k]||0; if(n) s+=n*infraUpkeepEach(p,k); }); return s; }
 function infraTotal(p){ return p?.infra ? INFRA_KEYS.reduce((s,k)=>s+(p.infra[k]||0),0) : 0; }
-function infraKeysFor(minId){ return INFRA_KEYS.filter(k=>INFRA[k].min===minId); }
+function infraKeysFor(minId){ return BUILD_KEYS.filter(k=>INFRA[k].min===minId); }
+function hasBuilds(minId){ return minId==='housing' || infraKeysFor(minId).length>0; }
+// Old formulas read ministry investments: buildings count as the old units they replaced, scaled by coverage
+function invView(c, min){
+  const base=c?.minInvest?.[min], L=INV_LEGACY[min];
+  if(!L || !c?.infra) return base||{};
+  if(c._ivDay!==G.totalDays || !c._iv){ c._iv={}; c._ivDay=G.totalDays; }
+  if(c._iv[min]) return c._iv[min];
+  const o=Object.assign({}, base||{});
+  L.forEach(([k,id,max])=>{ const n=c.infra[k]; if(n) o[id]=(o[id]||0)+max*covS(n/infraNeed(c,k)); });
+  return (c._iv[min]=o);
+}
+// Old saves: capped investments become buildings with the same coverage
+function migrateBuildings(p){
+  if(p._infraMig2) return; p._infraMig2=1;
+  const mi=p.minInvest||{};
+  BUILD_KEYS.forEach(k=>{ const d=INFRA[k], L=d.legacy||d.mig; if(!L) return;
+    const min = d.mig?.id==='nat_park' ? 'environment' : d.min;
+    const n=mi[min]?.[L.id]||0; if(!n) return;
+    if(!p.infra) p.infra={};
+    if(!p._infraMig || d.legacy) p.infra[k]=(p.infra[k]||0)+Math.max(1,Math.round(n/L.max*infraNeed(p,k)));
+    delete mi[min][L.id]; });
+  const h=mi.housing||{};
+  if(h.apartment||h.house){ const H=housingInit(p); H.stock+=((h.apartment||0)/20*0.12+(h.house||0)/20*0.10)*housingNeed(p); delete h.apartment; delete h.house; }
+  p._infraFx=null; p._iv=null;
+}
 function buildInfra(key, amount){
   const p=G.player; if(!p) return; const d=INFRA[key]; if(!d) return;
   if(!p.infra) p.infra={};
+  if(d.coastal && p.isLandlocked){ addEv('w',`${d.ico} ${d.name}`,`${p.name} is landlocked: no seaports.`); return; }
   const cur=p.infra[key]||0;
-  if(amount==='fill') amount=Math.max(0, infraNeed(p,key)-cur);
-  if(d.max) amount=Math.min(amount, d.max-cur);
+  if(amount==='fill') amount = d.house ? Math.ceil(Math.max(0, housingNeed(p)-housingTotal(p))) : Math.max(0, infraNeed(p,key)-cur);
   if(amount>0){
     const cost=infraCostEach(p,key)*amount;
-    if(p.treasury<cost){ addEv('w','⚠️ Funds',`Need ${fmtShort(cost)} for ${amount}× ${d.name}.`); return; }
+    if(p.treasury<cost){ addEv('w','⚠️ Funds',`Need ${fmtShort(cost)} for ${amount.toLocaleString()}× ${d.name}.`); return; }
     p.treasury-=cost; publicInvest(p, cost, 1);
+    if(d.house){ const H=housingEnsure(p), tot=housingTotal(p); H.cond=(H.cond*tot+100*amount)/(tot+amount); }   // new homes lift the average condition
     p.infra[key]=cur+amount;
-    addEv('d',`${d.ico} Built`,`${amount}× ${d.name} opened for ${fmtShort(cost)}. Upkeep +${fmtBil(amount*infraUpkeepEach(p,key))}/day.`);
+    addEv('d',`${d.ico} Built`,`${amount.toLocaleString()}× ${d.name} for ${fmtShort(cost)}. Upkeep +${fmtBil(amount*infraUpkeepEach(p,key))}/day.`);
   } else if(amount<0){
     if(cur<=0) return;
     p.infra[key]=Math.max(0, cur+amount);
-    addEv('i',`${d.ico} Closed`,`${Math.min(cur,-amount)}× ${d.name} shut down.`);
+    addEv('i',`${d.ico} Closed`,`${Math.min(cur,-amount).toLocaleString()}× ${d.name} closed.`);
   } else return;
-  p._infraFx=null; p._bud=null;
+  p._infraFx=null; p._iv=null; p._bud=null; p._popDrv=null;
   infraRefresh(d.min);
   topbarUpdate();
 }
 function infraRefresh(minId){
-  if(document.getElementById('infra-modal')) openInfraModal();
   const mm=document.getElementById('ministry-modal');
-  if(mm){ const sc=mm.querySelector('.mm-scroll, [data-scroll]')||mm.firstElementChild; const top=sc?.scrollTop||0;
+  if(mm){ const sc=mm.firstElementChild; const top=sc?.scrollTop||0;
     openMinistryModal(mm.dataset.mid||minId);
-    const n=document.getElementById('ministry-modal'); const sc2=n?.querySelector('.mm-scroll, [data-scroll]')||n?.firstElementChild; if(sc2) sc2.scrollTop=top; }
-  if(document.getElementById('lp-govern')?.classList.contains('on')){ const pane=document.getElementById('lp-govern'); const st=pane.parentElement?.scrollTop||0; renderGovPanelInline(); if(pane.parentElement) pane.parentElement.scrollTop=st; }
+    const sc2=document.getElementById('ministry-modal')?.firstElementChild; if(sc2) sc2.scrollTop=top; }
+  if(document.getElementById('lp-govern')?.classList.contains('on')){ const pane=document.getElementById('lp-govern'), host=pane.parentElement, st=host?.scrollTop||0; renderGovPanelInline(); if(host) host.scrollTop=st; }
+  if(document.getElementById('lp-nation')?.classList.contains('on')){ const host=document.getElementById('lp-nation').parentElement, st=host?.scrollTop||0; try{ renderNation(); }catch(e){} if(host) host.scrollTop=st; }
 }
-function renderInfraSummary(p){
-  const rows=INFRA_KEYS.map(k=>{ const d=INFRA[k], n=infraCount(p,k), need=infraNeed(p,k), cov=n/need, pct=Math.round(cov*100);
-    const col=cov>=1?'var(--green)':cov>=0.5?'var(--gold)':cov>0?'var(--red2)':'var(--text3)';
-    return `<div style="display:flex;align-items:center;gap:7px;font-size:var(--fs-xs);padding:2px 0;">
-      <span style="width:18px;text-align:center">${d.ico}</span><span style="flex:0 0 42%;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${d.name}</span>
-      <div style="flex:1;height:4px;background:var(--border);border-radius:2px;overflow:hidden"><div style="height:100%;width:${Math.min(100,pct)}%;background:${col}"></div></div>
-      <b style="color:${col};min-width:34px;text-align:right">${d.max?n+'/'+d.max:pct+'%'}</b></div>`; }).join('');
-  return `<div style="background:var(--bg3);border:1px solid var(--border2);border-radius:4px;padding:9px 12px;margin-bottom:5px;">
-    ${rows}
-    <div style="font-size:var(--fs-xs);color:var(--text3);margin-top:4px;">${infraTotal(p).toLocaleString()} buildings · upkeep <b style="color:var(--red2)">${fmtBil(infraUpkeepDaily(p))}/day</b></div>
-    <button class="eab primary" style="width:100%;margin-top:6px;font-size:var(--fs-xs);" onclick="openInfraModal()">🏙️ Build Infrastructure</button>
-  </div>`;
-}
-function openInfraModal(){
-  const p=G.player; if(!p) return;
-  pauseForModal();
-  const old=document.getElementById('infra-modal'); const top=old?.firstElementChild?.scrollTop||0; old?.remove();
-  const modal=document.createElement('div'); modal.id='infra-modal';
-  modal.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.78);z-index:9300;display:flex;align-items:center;justify-content:center;';
-  modal.innerHTML=`<div style="background:var(--bg2);border:1px solid var(--border2);border-radius:6px;width:540px;max-width:96vw;max-height:85vh;overflow-y:auto;box-shadow:0 6px 30px rgba(0,0,0,.7);">
-    <div style="background:rgba(64,160,224,.08);padding:14px 20px 10px;border-bottom:1px solid var(--border2);display:flex;align-items:center;gap:12px;">
-      <span style="font-size:28px">🏙️</span><div style="flex:1"><div style="font-family:'IBM Plex Sans Condensed',sans-serif;font-size:var(--fs-xl);color:var(--gold);font-weight:700;">Public Infrastructure</div>
-      <div style="font-size:var(--fs-xs);color:var(--text3);">Build like power plants. Each type needs a number per head of population; past 100% the gains taper. Upkeep is paid every day and rises with wages.</div></div>
-    </div>
-    <div style="padding:6px 20px 4px;">${renderInfraSection(p, INFRA_KEYS)}</div>
-    <div style="padding:6px 20px 14px;"><button class="eab" style="width:100%;" onclick="document.getElementById('infra-modal')?.remove();resumeFromModal();">Close</button></div>
-  </div>`;
-  modal.addEventListener('click',e=>{ if(e.target===modal){ modal.remove(); resumeFromModal(); } });
-  document.body.appendChild(modal);
-  if(top) modal.firstElementChild.scrollTop=top;
-}
-// Everything the buildings do, cached per game day
+// Everything the new kinds of building do, cached per game day (old kinds feed the old formulas through invView)
 function infraFx(p){
   if(!p?.infra || !infraTotal(p)) return null;
   if(p._infraFx && p._infraFxDay===G.totalDays) return p._infraFx;
   const s=k=>infraSat(p,k);
-  const po=s('police'), fi=s('fire'), pa=s('park'), wa=s('water'), ai=s('airport'), sp=s('spaceport'), dc=s('datacentre');
   const fx = {
-    crime: 24*po, terror: 0.20*po, stability: 3*po,
-    happiness: 0.6*fi + 1.5*pa + 0.5*po, popGrowth: 0.3*pa + 0.4*wa,
-    disaster: 25*fi + 4*pa, epidemic: 30*wa, env: 14*pa + 5*wa,
-    air: 0.60*ai + 0.30*sp, handling: 1.0*ai + 0.5*sp, sea: 0.30*sp, land: 0.20*sp,
-    trade: 4*ai + 2*dc + 1.5*sp, tourism: 0.12*ai + 0.05*sp, gdp: 2*sp + 1.2*dc, cyber: 0.15*dc,
-    infraIdx: 12*ai + 8*sp + 6*dc + 4*wa,
+    crime: 20*s('police'), terror: 0.16*s('police'), stability: 2.5*s('police'),
+    happiness: 0.4*s('police') + 0.5*s('fire') + 1.2*s('park') + 0.4*s('daycare') + 0.5*s('parking'),
+    popGrowth: 0.25*s('park') + 0.3*s('water') + 0.15*s('daycare'),
+    disaster: 20*s('fire') + 3*s('park'), epidemic: 25*s('water'), env: 12*s('park') + 4*s('water'),
+    air: 0.5*s('airport') + 0.25*s('spaceport'), handling: 0.8*s('airport') + 0.4*s('spaceport'),
+    sea: 0.30*s('port') + 0.25*s('spaceport'),
+    land: 0.15*s('roads') + 0.25*s('railroad') + 0.25*s('highway') + 0.15*s('spaceport'),
+    troopLand: 0.12*s('roads') + 0.30*s('railroad') + 0.20*s('highway'), troopSea: 0.25*s('port'),
+    trade: 3.2*s('airport') + 1.6*s('datacentre') + 1.2*s('spaceport') + 1.5*s('highway'),
+    tourism: 0.10*s('airport') + 0.04*s('spaceport'),
+    gdp: 1.6*s('spaceport') + 1.0*s('datacentre') + 0.8*s('research'),
+    build: 0.5*s('highway') + 2*s('research'), cyber: 0.12*s('datacentre'),
+    infraIdx: 10*s('airport') + 6*s('spaceport') + 5*s('datacentre') + 4*s('water') + 8*s('highway'),
   };
   p._infraFx=fx; p._infraFxDay=G.totalDays;
   return fx;
 }
+
+// ═══ EDUCATION RATE — a 2010 baseline from wealth, raised by daycares, schools, libraries, colleges, universities and
+// research centres. Every point above the baseline makes factories more productive and the economy grow faster. ═══
+function eduBase(c){ return Math.max(15, Math.min(92, 28 + 20*Math.log10(1+gdppc(c)))); }
+function eduRate(c){
+  const s=k=>infraSat(c,k);
+  return Math.min(100, eduBase(c) + 4*s('daycare') + 9*s('school') + 2*s('library') + 4*s('vocational') + 7*s('university') + 4*s('research')
+                       + (c.ministries?.education?.tier||0)*0.5);
+}
+function eduGain(c){ return Math.max(0, eduRate(c)-eduBase(c)); }
+
+// ═══ HOUSING — the homes your people already live in (one unit houses a million people), their condition, and the
+// homes you build. Shortages and run-down housing cost happiness and approval; new homes and repairs win them back. ═══
+const HOUSING_DECAY = 3/365;          // condition lost per day (3 points a year)
+function housingNeed(p){ return Math.max(1, Math.round((p.pop||1)*10)/10); }
+function housingInit(p){
+  if(p.housing) return p.housing;
+  const g=gdppc(p), need=housingNeed(p);
+  const cov0=Math.max(0.6, Math.min(1, 0.72+0.16*Math.log10(1+g))), cond0=Math.max(30, Math.min(85, 40+15*Math.log10(1+g)));
+  const H={ stock:need*cov0, cond:cond0, cov0, cond0 };
+  if(!(G.totalDays>=1) || G._loadingSave) return H;        // the 2010 figures are still loading: settle the stock on day one
+  return (p.housing=H);
+}
+function housingTotal(p){ const H=housingInit(p); return H.stock + HOUSE_KEYS.reduce((s,k)=>s+infraCount(p,k),0); }
+function housingStats(p){
+  const H=housingInit(p), need=housingNeed(p), tot=housingTotal(p), cov=tot/need;
+  const sub=infraCount(p,'suburb'), soc=infraCount(p,'social');
+  const extraH = Math.min(3, sub*0.04*100/Math.max(20,need)), extraA = Math.min(2, soc*0.03*100/Math.max(20,need)) + 0.5*infraSat(p,'aged_care');
+  const happy = Math.max(-6, Math.min(9, (Math.min(cov,1.3)-H.cov0)*20 + (H.cond-H.cond0)*0.06 + extraH));
+  const appr  = Math.max(-5, Math.min(7, (Math.min(cov,1.3)-H.cov0)*10 + (H.cond-H.cond0)*0.04 + extraA));
+  const pop   = Math.max(-0.3, Math.min(0.4, (Math.min(cov,1.3)-H.cov0)*0.8));
+  return { need, tot, cov, cond:H.cond, happy, appr, pop, shortage:Math.max(0,need-tot), surplus:Math.max(0,tot-need) };
+}
+function housingEnsure(p){ if(!p.housing) p.housing=housingInit(p); return p.housing; }
+function tickHousing(p){ if(!p) return; const H=housingEnsure(p); H.cond=Math.max(5, H.cond-HOUSING_DECAY); }
+function housingRepairCost(p, pts){ return housingTotal(p)*0.02*infraCostScale(p)*pts/10; }
+function repairHousing(pts){
+  const p=G.player; if(!p) return; const H=housingEnsure(p);
+  if(pts==='all') pts=Math.max(0, 100-H.cond);
+  pts=Math.min(pts, 100-H.cond); if(pts<0.5){ addEv('i','🔧 Housing','Your housing is already in top condition.'); return; }
+  const cost=housingRepairCost(p, pts);
+  if(p.treasury<cost){ addEv('w','⚠️ Funds',`Repairs need ${fmtShort(cost)}.`); return; }
+  p.treasury-=cost; publicInvest(p, cost, 1); H.cond=Math.min(100, H.cond+pts);
+  addEv('d','🔧 Homes Repaired',`${fmtShort(cost)} on roofs, plumbing and wiring: housing condition now ${Math.round(H.cond)}%.`);
+  p._bud=null; infraRefresh('housing'); topbarUpdate();
+}
+
+// ═══ POPULATION & INCOME — how your people's incomes spread, from GDP per head and inequality (a lognormal spread
+// set by a Gini coefficient). Education and social housing narrow the gap. ═══
+const GINI_REGION = { 'N.America':0.40, 'S.America':0.49, 'C.America':0.47, 'Caribbean':0.45, 'W.Europe':0.31, 'N.Europe':0.28, 'S.Europe':0.34,
+  'E.Europe':0.32, 'E.Asia':0.37, 'SE.Asia':0.39, 'S.Asia':0.34, 'C.Asia':0.33, 'M.East':0.38, 'N.Africa':0.36, 'W.Africa':0.41, 'E.Africa':0.41,
+  'C.Africa':0.43, 'S.Africa':0.55, 'Africa':0.43, 'Oceania':0.34 };
+const GINI_2010 = { USA:0.41, ZAF:0.63, BRA:0.53, CHN:0.43, IND:0.35, PAK:0.31, RUS:0.40, JPN:0.33, DEU:0.31, SWE:0.27, NOR:0.26, GBR:0.34, FRA:0.32,
+  MEX:0.47, ARG:0.43, COL:0.55, NGA:0.43, EGY:0.31, TUR:0.40, IRN:0.40, SAU:0.45, IDN:0.36, BGD:0.32, KOR:0.32, AUS:0.34, CAN:0.33, ITA:0.35, ESP:0.35 };
+const INCOME_BANDS = [
+  { k:'low',  name:'Low income',          lo:0,     hi:3000,  col:'#7a5cd6' },
+  { k:'lmid', name:'Lower-middle income', lo:3000,  hi:12000, col:'#2f9fd6' },
+  { k:'umid', name:'Upper-middle income', lo:12000, hi:40000, col:'#5fd9c4' },
+  { k:'high', name:'High income',         lo:40000, hi:Infinity, col:'#f4e7a0' },
+];
+const MIL_CREW = { ground_troops:1, artillery:6, mechanized_vehicles:4, fighters:3, bombers:6, submarines:130, carrier_fleets:7500 };
+function _erf(x){ const t=1/(1+0.3275911*Math.abs(x)), y=1-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*Math.exp(-x*x); return x>=0?y:-y; }
+function _ncdf(z){ return 0.5*(1+_erf(z/Math.SQRT2)); }
+function _ninv(p){ // Acklam
+  const a=[-39.6968302866538,220.946098424521,-275.928510446969,138.357751867269,-30.6647980661472,2.50662827745924],
+        b=[-54.4760987982241,161.585836858041,-155.698979859887,66.8013118877197,-13.2806815528857],
+        c=[-0.00778489400243029,-0.322396458041136,-2.40075827716784,-2.54973253934373,4.37466414146497,2.93816398269878],
+        d=[0.00778469570904146,0.32246712907004,2.445134137143,3.75440866190742], pl=0.02425;
+  if(p<pl){ const q=Math.sqrt(-2*Math.log(p)); return (((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1); }
+  if(p>1-pl){ const q=Math.sqrt(-2*Math.log(1-p)); return -(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1); }
+  const q=p-0.5, r=q*q; return (((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q/(((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1);
+}
+// Incomes are compared at local prices (a dollar buys ~3× more in Pakistan than in the US), so the bands mean the same everywhere
+function pppFactor(c){ return Math.max(1, Math.min(4, Math.pow(Math.max(0.2,gdppc(c))/45, -0.33))); }
+function incomeDist(c){
+  const mean = Math.max(300, gdppc(c)*1000*0.62*pppFactor(c));             // household income per person, $/yr at local prices
+  const soc = infraCount(c,'social'), need=housingNeed(c);
+  let gini = (GINI_2010[c.abbr] ?? GINI_REGION[c.region] ?? 0.38) - eduGain(c)*0.0012 - Math.min(0.05, soc/Math.max(20,need)*0.25);
+  gini = Math.max(0.22, Math.min(0.65, gini));
+  const sig = Math.SQRT2*_ninv((gini+1)/2), mu = Math.log(mean) - sig*sig/2;
+  const cdf = x => x<=0 ? 0 : x===Infinity ? 1 : _ncdf((Math.log(x)-mu)/sig);
+  const bands = INCOME_BANDS.map(b=>{ const sh=Math.max(0, cdf(b.hi)-cdf(b.lo)); return { ...b, share:sh, people:sh*c.pop*1e6 }; });
+  const adults=c.pop*1e6*0.68, hnwi=Math.round(Math.min(adults*0.08, adults*0.04*Math.pow(gdppc(c)/50,1.8)));
+  const mil=Math.round(Object.entries(MIL_CREW).reduce((s,[k,v])=>s+(c.mil_units?.[k]||0)*v,0));
+  return { mean, median:Math.exp(mu), gini, sig, mu, bands, hnwi, mil };
+}
+function fmtPeople(n){ return n>=1e9?(n/1e9).toFixed(2)+'B' : n>=1e6?(n/1e6).toFixed(n>=1e8?0:1)+'M' : n>=1e3?(n/1e3).toFixed(n>=1e5?0:1)+'K' : String(Math.round(n)); }
+function fmtUSD(n){ return n>=1e6?'$'+(n/1e6).toFixed(1)+'M' : n>=1e3?'$'+(n/1e3).toFixed(n>=1e4?0:1)+'K' : '$'+Math.round(n); }
+function renderPopIncome(c){
+  const D=incomeDist(c), W=300, H=74, x0=Math.log(300), x1=Math.log(300000), X=v=>(Math.log(v)-x0)/(x1-x0)*W;
+  // Density of incomes along a log axis, cut into the four bands
+  const N=120, ys=[]; let ymax=0;
+  for(let i=0;i<=N;i++){ const lx=x0+(x1-x0)*i/N, z=(lx-D.mu)/D.sig, y=Math.exp(-z*z/2); ys.push([i/N*W,y]); if(y>ymax) ymax=y; }
+  const Y=y=>H-4-(y/ymax)*(H-12);
+  const areas=D.bands.map(b=>{ const a=Math.max(0,X(Math.max(300,b.lo||300))), e=Math.min(W,X(Math.min(300000,b.hi===Infinity?300000:b.hi)));
+    if(e<=a) return ''; const pts=ys.filter(([x])=>x>=a&&x<=e); if(!pts.length) return '';
+    return `<path d="M${a.toFixed(1)},${H-4} ${pts.map(([x,y])=>`L${x.toFixed(1)},${Y(y).toFixed(1)}`).join(' ')} L${e.toFixed(1)},${H-4}Z" fill="${b.col}" fill-opacity=".85" stroke="var(--bg3)" stroke-width="2"><title>${b.name}: ${(b.share*100).toFixed(1)}% · ${fmtPeople(b.people)} people</title></path>`; }).join('');
+  const ticks=[1000,10000,100000].map(v=>`<line x1="${X(v)}" x2="${X(v)}" y1="${H-4}" y2="${H}" stroke="var(--text3)"/><text x="${X(v)}" y="${H+10}" fill="var(--text2)" font-size="9" text-anchor="middle">${fmtUSD(v)}</text>`).join('');
+  const med=X(Math.min(300000,Math.max(300,D.median)));
+  let acc=0;
+  const bar=D.bands.map(b=>{ const w=b.share*100, l=acc; acc+=w; return w<0.05?'' : `<div title="${b.name}: ${(b.share*100).toFixed(1)}%" style="position:absolute;left:${l}%;width:${w}%;top:0;bottom:0;background:${b.col};border-right:2px solid var(--bg3);box-sizing:border-box;border-radius:${l<0.01?'4px 0 0 4px':''}${acc>99.9?'0 4px 4px 0':''}"></div>`; }).join('');
+  const rows=D.bands.map(b=>`<div style="display:grid;grid-template-columns:10px 1fr auto auto;gap:7px;align-items:center;font-size:var(--fs-xs);padding:2px 0;">
+      <span style="width:10px;height:10px;border-radius:2px;background:${b.col}"></span>
+      <span style="color:var(--text2)">${b.name} <span style="color:var(--text3)">${b.hi===Infinity?'over '+fmtUSD(b.lo):b.lo?fmtUSD(b.lo)+'–'+fmtUSD(b.hi):'under '+fmtUSD(b.hi)}/yr</span></span>
+      <b style="color:var(--text);font-variant-numeric:tabular-nums">${(b.share*100).toFixed(1)}%</b>
+      <span style="color:var(--text2);font-variant-numeric:tabular-nums;min-width:46px;text-align:right">${fmtPeople(b.people)}</span></div>`).join('');
+  const edu=eduRate(c), eg=eduGain(c);
+  return `<div class="sec">👥 Population & Income</div>
+  <div style="background:var(--bg3);border:1px solid var(--border2);border-radius:4px;padding:9px 11px;margin-bottom:8px;">
+    <div style="display:flex;flex-wrap:wrap;gap:4px 14px;font-size:var(--fs-xs);color:var(--text3);margin-bottom:7px;">
+      <span>Median income <b style="color:var(--text)">${fmtUSD(D.median)}/yr</b></span>
+      <span>Average <b style="color:var(--text)">${fmtUSD(D.mean)}</b></span>
+      <span title="0 = everyone earns the same, 1 = one person earns everything">Inequality (Gini) <b style="color:var(--text)">${D.gini.toFixed(2)}</b></span>
+      <span>🎓 Education <b style="color:var(--text)">${Math.round(edu)}%</b>${eg>=0.5?` <span style="color:var(--green)">(+${Math.round(eg)})</span>`:''}</span>
+    </div>
+    <div style="position:relative;height:14px;border-radius:4px;overflow:hidden;background:var(--bg4);margin-bottom:6px;">${bar}</div>
+    ${rows}
+    <svg viewBox="0 -2 ${W} ${H+14}" style="width:100%;height:auto;display:block;margin-top:6px;overflow:visible" role="img" aria-label="Income distribution">
+      <line x1="0" x2="${W}" y1="${H-4}" y2="${H-4}" stroke="var(--text3)" stroke-width="1"/>
+      ${areas}${ticks}
+      <line x1="${med}" x2="${med}" y1="4" y2="${H-4}" stroke="var(--text)" stroke-width="1" stroke-dasharray="2 3"/>
+      <text x="${Math.min(W-30,med+4)}" y="10" fill="var(--text)" font-size="9">median</text>
+    </svg>
+    <div style="font-size:var(--fs-xs);color:var(--text3);margin:2px 0 6px;">Income per person per year, adjusted for local prices (log scale)</div>
+    <div style="display:grid;grid-template-columns:1fr auto;gap:3px 10px;font-size:var(--fs-xs);border-top:1px solid var(--border);padding-top:6px;">
+      <span style="color:var(--text2)">💎 High-net-worth individuals <span style="color:var(--text3)">(over $1M in assets)</span></span><b style="color:var(--gold);font-variant-numeric:tabular-nums">${fmtPeople(D.hnwi)}</b>
+      <span style="color:var(--text2)">🪖 Military personnel <span style="color:var(--text3)">(${(D.mil/(c.pop*1e6)*100).toFixed(2)}% of people)</span></span><b style="color:var(--text);font-variant-numeric:tabular-nums">${fmtPeople(D.mil)}</b>
+    </div>
+  </div>`;
+}
+
+// ═══ BUILD PANELS inside each ministry ═══
 function renderInfraSection(p, keys, title){
   if(!p.infra) p.infra={};
-  const wage=infraWage(p);
   const cards=keys.map(k=>{
     const d=INFRA[k], n=p.infra[k]||0, need=infraNeed(p,k), cov=n/need, sat=infraSat(p,k);
+    const blocked = d.coastal && p.isLandlocked;
     const ce=infraCostEach(p,k), ue=infraUpkeepEach(p,k);
     const gap=Math.max(0, need-n), covPct=Math.round(cov*100);
-    const col=cov>=1?'var(--green)':cov>=0.5?'var(--gold)':'var(--red2)';
-    const can10 = d.max ? Math.min(10, d.max-n) : 10;
-    return `<div style="background:var(--bg3);border:1px solid var(--border2);border-radius:4px;padding:10px 12px;margin-bottom:6px;">
+    const col=cov>=1?'var(--green)':cov>=0.5?'var(--gold)':n?'var(--red2)':'var(--text3)';
+    return `<div style="background:var(--bg3);border:1px solid var(--border2);border-radius:4px;padding:9px 11px;margin-bottom:6px;${blocked?'opacity:.5':''}">
       <div style="display:flex;align-items:center;gap:10px;">
         <span style="font-size:22px;">${d.ico}</span>
         <div style="flex:1;min-width:0;">
-          <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;">
+          <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap;">
             <span style="font-size:var(--fs-md);color:var(--gold);font-weight:700;">${d.name}</span>
-            <span style="font-size:var(--fs-sm);color:${col};font-weight:700;white-space:nowrap;">${n.toLocaleString()} / ${need.toLocaleString()} ${d.max?'max':'needed'}</span>
+            <span style="font-size:var(--fs-sm);color:${col};font-weight:700;white-space:nowrap;">${n.toLocaleString()} built · ${covPct}% of ${need.toLocaleString()} needed</span>
           </div>
-          <div style="font-size:var(--fs-xs);color:var(--text3);">${d.desc}</div>
+          <div style="font-size:var(--fs-xs);color:var(--text3);">${d.desc}${blocked?' <b style="color:var(--red2)">Landlocked: not available.</b>':''}</div>
           <div style="height:4px;background:var(--border);border-radius:2px;overflow:hidden;margin:5px 0 4px;"><div style="height:100%;width:${Math.min(100,covPct)}%;background:${col};"></div></div>
-          <div style="font-size:var(--fs-xs);color:var(--teal);">${n?'Now: '+d.fx(sat):'At full coverage: '+d.fx(infraSat({infra:{[k]:need},pop:p.pop},k))}</div>
-          <div style="font-size:var(--fs-xs);color:var(--text2);margin-top:2px;">${fmtShort(ce)} each · upkeep <b style="color:var(--red2)">${fmtBil(ue)}/day</b> each${n?` · running cost <b style="color:var(--red2)">${fmtBil(n*ue)}/day</b>`:''}</div>
+          <div style="font-size:var(--fs-xs);color:var(--teal);">${n?'Now: '+d.fx(sat):'At 100%: '+d.fx(1)}</div>
+          <div style="font-size:var(--fs-xs);color:var(--text2);margin-top:2px;">${fmtShort(ce)} each · upkeep <b style="color:var(--red2)">${fmtBil(ue)}/day</b> each${n?` · total <b style="color:var(--red2)">${fmtBil(n*ue)}/day</b>`:''}</div>
         </div>
       </div>
-      <div style="display:flex;gap:5px;margin-top:7px;flex-wrap:wrap;">
-        <button class="eab primary" style="font-size:var(--fs-xs);" onclick="buildInfra('${k}',1)" ${d.max&&n>=d.max?'disabled':''}>+ Build (${fmtShort(ce)})</button>
-        ${can10>1?`<button class="eab primary" style="font-size:var(--fs-xs);" onclick="buildInfra('${k}',${can10})">+${can10} (${fmtShort(ce*can10)})</button>`:''}
-        ${gap>1&&!d.max?`<button class="eab primary" style="font-size:var(--fs-xs);" onclick="buildInfra('${k}','fill')">→ 100% (+${gap.toLocaleString()} · ${fmtShort(ce*gap)})</button>`:''}
-        ${n>0?`<button class="eab danger" style="font-size:var(--fs-xs);" onclick="buildInfra('${k}',-1)">− Close</button>`:''}
+      ${blocked?'':`<div style="display:flex;gap:5px;margin-top:7px;flex-wrap:wrap;">
+        <button class="eab primary" style="font-size:var(--fs-xs);" onclick="buildInfra('${k}',1)">+1 (${fmtShort(ce)})</button>
+        <button class="eab primary" style="font-size:var(--fs-xs);" onclick="buildInfra('${k}',10)">+10 (${fmtShort(ce*10)})</button>
+        ${gap>1?`<button class="eab primary" style="font-size:var(--fs-xs);" onclick="buildInfra('${k}','fill')">→ 100% (+${gap.toLocaleString()} · ${fmtShort(ce*gap)})</button>`
+               :`<button class="eab primary" style="font-size:var(--fs-xs);" onclick="buildInfra('${k}',${Math.max(10,Math.round(need/2))})">+${Math.max(10,Math.round(need/2)).toLocaleString()} (${fmtShort(ce*Math.max(10,Math.round(need/2)))})</button>`}
+        ${n>0?`<button class="eab danger" style="font-size:var(--fs-xs);" onclick="buildInfra('${k}',-1)">−1</button>`:''}
         ${n>=10?`<button class="eab danger" style="font-size:var(--fs-xs);" onclick="buildInfra('${k}',-10)">−10</button>`:''}
-      </div>
+      </div>`}
     </div>`;
   }).join('');
   const up=keys.reduce((s,k)=>s+(p.infra[k]||0)*infraUpkeepEach(p,k),0);
-  return `<div class="infra-sec" style="margin:10px 0 0;">
-    <div style="font-size:var(--fs-xs);text-transform:uppercase;color:var(--text3);letter-spacing:.1em;margin-bottom:8px;">
-      ${title||'🏙️ Public Infrastructure'} &nbsp;·&nbsp; <span style="color:var(--red2)">${fmtBil(up)}/day upkeep</span> &nbsp;·&nbsp; <span style="color:var(--text2)">wage level ×${wage<1?wage.toFixed(2):wage.toFixed(1)}</span>
+  return `<div class="infra-sec">
+    <div style="font-size:var(--fs-xs);text-transform:uppercase;color:var(--text3);letter-spacing:.1em;margin:4px 0 8px;">
+      ${title||'🏗️ Build'} &nbsp;·&nbsp; <span style="color:var(--red2)">${fmtBil(up)}/day upkeep</span>
     </div>
     ${cards}
+  </div>`;
+}
+function renderHousingSection(p){
+  const S=housingStats(p), H=housingInit(p);
+  const covPct=Math.round(S.cov*100), cond=Math.round(S.cond);
+  const col=S.cov>=1?'var(--green)':S.cov>=0.85?'var(--gold)':'var(--red2)', ccol=cond>=70?'var(--green)':cond>=45?'var(--gold)':'var(--red2)';
+  const fx=(v,u='')=>`<b style="color:${v>=0?'var(--green)':'var(--red2)'}">${v>=0?'+':''}${v.toFixed(1)}${u}</b>`;
+  const rep=pts=>fmtShort(housingRepairCost(p,pts));
+  const toFull=Math.max(0, 100-H.cond);
+  const homes=HOUSE_KEYS.map(k=>{ const d=INFRA[k], n=infraCount(p,k), ce=infraCostEach(p,k), ue=infraUpkeepEach(p,k), gap=Math.ceil(S.shortage);
+    return `<div style="background:var(--bg3);border:1px solid var(--border2);border-radius:4px;padding:9px 11px;margin-bottom:6px;">
+      <div style="display:flex;align-items:center;gap:10px;"><span style="font-size:22px">${d.ico}</span>
+        <div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span style="font-size:var(--fs-md);color:var(--gold);font-weight:700">${d.name}</span>
+          <span style="font-size:var(--fs-sm);color:var(--text2)">${n?`${n.toLocaleString()} built · homes for ${fmtPeopleM(n)}`:'none built yet'}</span></div>
+          <div style="font-size:var(--fs-xs);color:var(--text3)">${d.desc} Each houses 1M people.</div>
+          <div style="font-size:var(--fs-xs);color:var(--text2);margin-top:2px">${fmtShort(ce)} each · upkeep <b style="color:var(--red2)">${fmtBil(ue)}/day</b> each</div></div></div>
+      <div style="display:flex;gap:5px;margin-top:7px;flex-wrap:wrap">
+        <button class="eab primary" style="font-size:var(--fs-xs)" onclick="buildInfra('${k}',1)">+1 (${fmtShort(ce)})</button>
+        <button class="eab primary" style="font-size:var(--fs-xs)" onclick="buildInfra('${k}',10)">+10 (${fmtShort(ce*10)})</button>
+        ${gap>1?`<button class="eab primary" style="font-size:var(--fs-xs)" onclick="buildInfra('${k}','fill')">Fill shortage (+${gap.toLocaleString()} · ${fmtShort(ce*gap)})</button>`:''}
+        ${n>0?`<button class="eab danger" style="font-size:var(--fs-xs)" onclick="buildInfra('${k}',-1)">−1</button>`:''}
+      </div></div>`; }).join('');
+  return `<div class="infra-sec">
+    <div style="font-size:var(--fs-xs);text-transform:uppercase;color:var(--text3);letter-spacing:.1em;margin:4px 0 8px;">🏠 National Housing</div>
+    <div style="background:var(--bg3);border:1px solid var(--border2);border-radius:4px;padding:9px 11px;margin-bottom:8px;font-size:var(--fs-xs);">
+      <div style="display:grid;grid-template-columns:1fr auto;gap:3px 10px;">
+        <span style="color:var(--text2)">Existing homes (2010 stock)</span><b style="color:var(--text)">${fmtPeopleM(H.stock)}</b>
+        <span style="color:var(--text2)">New homes you built</span><b style="color:var(--text)">${fmtPeopleM(S.tot-H.stock)}</b>
+        <span style="color:var(--text2)">Needed for ${fmtPeopleM(p.pop)} people</span><b style="color:var(--text)">${fmtPeopleM(S.need)}</b>
+        <span style="color:var(--text2)">${S.shortage>0?'Shortage':'Surplus'}</span><b style="color:${col}">${fmtPeopleM(S.shortage>0?S.shortage:S.surplus)} · ${covPct}% housed</b>
+      </div>
+      <div style="height:5px;background:var(--border);border-radius:3px;overflow:hidden;margin:6px 0 3px"><div style="height:100%;width:${Math.min(100,covPct)}%;background:${col}"></div></div>
+      <div style="display:flex;justify-content:space-between;margin-top:6px"><span style="color:var(--text2)">Condition of homes</span><b style="color:${ccol}">${cond}%</b></div>
+      <div style="height:5px;background:var(--border);border-radius:3px;overflow:hidden;margin:4px 0"><div style="height:100%;width:${cond}%;background:${ccol}"></div></div>
+      <div style="color:var(--text3);margin-top:3px">Homes wear out about 3 points a year, and your population keeps growing.</div>
+      <div style="margin-top:6px;color:var(--text2)">Effect now: happiness ${fx(S.happy,'%')} · approval ${fx(S.appr)} · pop growth ${fx(S.pop,'%/yr')}</div>
+      <div style="display:flex;gap:5px;margin-top:8px;flex-wrap:wrap">
+        <button class="eab gold" style="font-size:var(--fs-xs)" onclick="repairHousing(10)" ${toFull<0.5?'disabled':''}>🔧 Repair +10 (${rep(Math.min(10,toFull))})</button>
+        <button class="eab gold" style="font-size:var(--fs-xs)" onclick="repairHousing(25)" ${toFull<0.5?'disabled':''}>🔧 +25 (${rep(Math.min(25,toFull))})</button>
+        <button class="eab gold" style="font-size:var(--fs-xs)" onclick="repairHousing('all')" ${toFull<0.5?'disabled':''}>🔧 Restore all (${rep(toFull)})</button>
+      </div>
+    </div>
+    <div style="font-size:var(--fs-xs);text-transform:uppercase;color:var(--text3);letter-spacing:.1em;margin:4px 0 8px;">🏗️ Build new homes</div>
+    ${homes}
+  </div>`;
+}
+function renderMinistryBuilds(p, m){
+  if(!hasBuilds(m.id)) return '';
+  const keys=infraKeysFor(m.id);
+  let head='';
+  if(m.id==='education'){ const r=eduRate(p), b=eduBase(p);
+    head=`<div style="background:var(--bg3);border:1px solid var(--border2);border-radius:4px;padding:9px 11px;margin-bottom:8px;font-size:var(--fs-xs);">
+      <div style="display:flex;justify-content:space-between"><span style="color:var(--text2)">🎓 Education rate</span><b style="color:var(--teal)">${Math.round(r)}% <span style="color:var(--text3);font-weight:400">(2010 base ${Math.round(b)}%)</span></b></div>
+      <div style="height:5px;background:var(--border);border-radius:3px;overflow:hidden;margin:5px 0"><div style="height:100%;width:${Math.round(r)}%;background:var(--teal)"></div></div>
+      <div style="color:var(--text2)">Every point above the base: <b style="color:var(--green)">+0.3% factory output</b> and <b style="color:var(--green)">+0.04% GDP growth</b>. Now: <b style="color:var(--green)">+${(eduGain(p)*0.3).toFixed(1)}% output</b>, <b style="color:var(--green)">+${(eduGain(p)*0.04).toFixed(2)}% GDP growth</b>.</div></div>`; }
+  if(m.id==='transport'){ const t=transportBoosts(p), tr=troopBoosts(p);
+    head=`<div style="background:var(--bg3);border:1px solid var(--border2);border-radius:4px;padding:9px 11px;margin-bottom:8px;font-size:var(--fs-xs);display:grid;grid-template-columns:1fr auto;gap:3px 10px;">
+      <span style="color:var(--text2)">🚛 Land freight speed</span><b style="color:var(--teal)">+${Math.round(t.land*100)}%</b>
+      <span style="color:var(--text2)">🚢 Sea freight speed</span><b style="color:var(--teal)">+${Math.round(t.sea*100)}%</b>
+      <span style="color:var(--text2)">📦 Cargo handling</span><b style="color:var(--teal)">${t.handling.toFixed(1)} days</b>
+      <span style="color:var(--text2)">🪖 Troops by land / sea / air</span><b style="color:var(--teal)">+${Math.round(tr.land*100)}% / +${Math.round(tr.sea*100)}% / +${Math.round(tr.air*100)}%</b></div>`; }
+  return `<div style="margin:0 -20px 10px;padding:8px 20px 4px;background:rgba(64,160,224,.05);border-bottom:1px solid var(--border2);">
+    ${m.id==='housing'?renderHousingSection(p):''}${head}${keys.length?renderInfraSection(p, keys, m.id==='housing'?'🏗️ Care & amenities':'🏗️ Build — no limit'):''}
   </div>`;
 }
 // Each factory consumes 50 MW of power
@@ -2282,10 +2565,6 @@ const MINISTRIES = [
     bonuses:{ 1:{ happiness:1, popGrowth:1 }, 5:{ happiness:2, popGrowth:2 }, 10:{ happiness:2, popGrowth:2, stability:2 } },
     desc:'Manages residential infrastructure and quality of life.',
     investments:[
-      { id:'apartment',  name:'Apartment Block',  ico:'🏢', cost:10, perUnit:'+2 happiness, +0.5% pop growth',  max:20, dailyMaint:35000 },
-      { id:'house',      name:'Suburb Housing',   ico:'🏡', cost:8,  perUnit:'+1.5 happiness, +1% pop growth',   max:20, dailyMaint:25000 },
-      { id:'parking',    name:'Parking Complex',  ico:'🅿️',  cost:3,  perUnit:'+0.5 happiness, -0.2 congestion', max:15, dailyMaint:5000 },
-      { id:'aged_care',  name:'Old Age Home',     ico:'👴', cost:6,  perUnit:'+2 happiness, +0.3% stability',    max:10, dailyMaint:15000 },
     ]
   },
   { id:'power',     name:'Energy Minister',       ico:'⚡', color:'#f0c040',
@@ -2336,20 +2615,12 @@ const MINISTRIES = [
     bonuses:{ 1:{ gdpGrowth:1, buildSpeed:1 }, 5:{ gdpGrowth:2, buildSpeed:2, happiness:2 }, 10:{ gdpGrowth:2, buildSpeed:2, happiness:2, stability:2 } },
     desc:'Manages schools, universities and national skill development.',
     investments:[
-      { id:'school',      name:'Public School',    ico:'🏫', cost:6,  perUnit:'+1% GDP long-term, +1 happiness', max:25, dailyMaint:15000 },
-      { id:'university',  name:'University',       ico:'🎓', cost:20, perUnit:'+3% GDP, +2% build speed',        max:8 , dailyMaint:150000 },
-      { id:'library',     name:'Public Library',   ico:'📖', cost:4,  perUnit:'+0.5 happiness, +0.5% research',  max:20, dailyMaint:8000 },
-      { id:'vocational',  name:'Vocational Centre',ico:'🛠️', cost:8,  perUnit:'+2% factory efficiency',          max:15, dailyMaint:25000 },
     ]
   },
   { id:'transport', name:'Transport Minister',    ico:'🚆', color:'#40a0e0',
     bonuses:{ 1:{ tradeIncome:2, buildSpeed:2 }, 5:{ tradeIncome:2, buildSpeed:2, gdpGrowth:1 }, 10:{ tradeIncome:2, buildSpeed:2, gdpGrowth:2, happiness:2 } },
     desc:'Oversees national logistics, transport networks and infrastructure.',
     investments:[
-      { id:'roads',      name:'Road Network',         ico:'🛣️', cost:8,  perUnit:'+1% trade, +0.5% build speed, −2% troop & −1.5% land-freight travel time', max:20, maint:0.05, dailyMaint:50000 },
-      { id:'railroad',   name:'Railroad',              ico:'🚂', cost:15, perUnit:'+2% GDP, +1% trade, −5% troop & −3% land-freight travel time',            max:15, maint:0.10, dailyMaint:100000 },
-      { id:'subway',     name:'Urban Subway',          ico:'🚇', cost:12, perUnit:'+1.5 happiness, +0.5% pop growth, +1% trade',          max:10, maint:0.08, dailyMaint:80000 },
-      { id:'port',       name:'Cargo Port',            ico:'⚓', cost:20, perUnit:'+3% trade income, −5% sea-freight travel time',            max:6,  maint:0.12, coastalOnly:true, dailyMaint:150000 },
     ]
   },
   { id:'foreign',   name:'Foreign Minister',      ico:'🌐', color:'#5ad1ff',
@@ -2376,10 +2647,6 @@ const MINISTRIES = [
     bonuses:{ 1:{ happiness:2, popGrowth:1 }, 5:{ happiness:2, popGrowth:2, stability:2 }, 10:{ happiness:2, popGrowth:2, stability:2, milMorale:2 } },
     desc:'Manages hospitals, public health and population wellbeing.',
     investments:[
-      { id:'hospital',   name:'General Hospital', ico:'🏥', cost:15, perUnit:'+2 happiness, +0.5% pop growth',  max:15, dailyMaint:75000 },
-      { id:'clinic',     name:'Health Clinic',    ico:'⚕️',  cost:6,  perUnit:'+1 happiness',                    max:25, dailyMaint:15000 },
-      { id:'pharmacy',   name:'Pharmacy Chain',   ico:'💊', cost:4,  perUnit:'+0.5 happiness, -disease risk',    max:20, dailyMaint:8000 },
-      { id:'research_h', name:'Medical Research', ico:'🔬', cost:20, perUnit:'+1% pop growth, +2 happiness',     max:5 , dailyMaint:150000 },
     ]
   },
   { id:'food',      name:'Food Minister',         ico:'🌾', color:'#80c040',
@@ -2410,11 +2677,6 @@ const MINISTRIES = [
     bonuses:{ 1:{ happiness:1 }, 5:{ happiness:2, stability:1 }, 10:{ happiness:2, stability:2, popGrowth:1 } },
     desc:'Promotes national sports, athletic culture and public fitness. Stadium investment boosts citizen happiness.',
     investments:[
-      { id:'football_stad', name:'Football Stadium',   ico:'⚽', cost:15, perUnit:'+2 happiness, national pride',      max:10, dailyMaint:75000 },
-      { id:'basketball_are',name:'Basketball Arena',   ico:'🏀', cost:10, perUnit:'+1.5 happiness, youth engagement', max:10, dailyMaint:35000 },
-      { id:'cricket_ground',name:'Cricket Ground',     ico:'🏏', cost:12, perUnit:'+2 happiness, cultural unity',     max:8,  dailyMaint:50000 },
-      { id:'golf_course',   name:'Golf Course',        ico:'⛳', cost:8,  perUnit:'+1 happiness, +0.3% GDP tourism', max:6,  dailyMaint:25000 },
-      { id:'olympic_center',name:'Olympic Training Centre', ico:'🥇', cost:20, perUnit:'+2 happiness, +1% approval/yr', max:4, dailyMaint:150000 },
     ]
   },
   { id:'tourism', name:'Ministry of Tourism',  ico:'🏝️', color:'#30c0d0',
@@ -2747,14 +3009,7 @@ function ensureMinistries(p){
   if(!p.ministries) p.ministries = {};
   if(!p.powerPlants) p.powerPlants = { thermal:0, solar:0, nuclear:0, hydro:0 };
   if(!p.minInvest) p.minInvest = {};
-  if(!p._infraMig){            // police, airports, spaceports and parks moved from ministry investments to buildable infrastructure
-    p._infraMig = 1; const mi=p.minInvest;
-    const mv=(min,id,key,f)=>{ const n=mi[min]?.[id]||0; if(!n) return; if(!p.infra) p.infra={}; p.infra[key]=(p.infra[key]||0)+f(n); delete mi[min][id]; };
-    mv('interior','police','police',     n=>Math.round(n/25*infraNeed(p,'police')));
-    mv('transport','airport','airport',  n=>Math.max(n, Math.round(n/5*infraNeed(p,'airport'))));
-    mv('transport','spaceport','spaceport', n=>n);
-    mv('environment','nat_park','park',  n=>Math.round(n/15*infraNeed(p,'park')));
-  }
+  migrateBuildings(p);         // capped investments of the building kinds → unlimited buildings
   const region = p.region || 'N.America', abbr = p.abbr;
   // Names already in this cabinet pool, so every candidate gets a different name
   const used = { full:new Set(), last:{} };
@@ -2814,11 +3069,10 @@ function getMinistryBonuses(p){
   });
   // Housing investments bonus
   if(p.minInvest){
-    const hi = p.minInvest.housing||{};
-    const happiness_bonus = Math.min(2, (hi.apartment||0)*0.2 + (hi.house||0)*0.15 + (hi.aged_care||0)*0.2);
-    const pop_bonus = Math.min(2, (hi.apartment||0)*0.05 + (hi.house||0)*0.1);
-    if(happiness_bonus) out.happiness=(out.happiness||0)+happiness_bonus;
-    if(pop_bonus) out.popGrowth=(out.popGrowth||0)+pop_bonus;
+    // Housing: shortages and run-down homes vs. new homes and repairs (see housingStats)
+    if(p===G.player){ const hs=housingStats(p); if(hs.happy) out.happiness=(out.happiness||0)+Math.round(hs.happy*100)/100; }
+    // Education: every point above the 2010 base lifts factory output and growth
+    const eg=eduGain(p); if(eg>0.05){ out.industryProduction=(out.industryProduction||0)+Math.round(eg*0.3*100)/100; out.gdpGrowth=(out.gdpGrowth||0)+Math.round(eg*0.04*100)/100; }
     const fi = p.minInvest.finance||{};
     const gdp_bonus = Math.min(2, (fi.bank||0)*0.4 + (fi.stock_ex||0)*0.3);
     const trade_bonus = Math.min(2, (fi.stock_ex||0)*0.3 + (fi.tax_office||0)*0.2 + (fi.treasury||0)*0.1);
@@ -2832,7 +3086,7 @@ function getMinistryBonuses(p){
     if(industry_bonus) out.industryProduction=(out.industryProduction||0)+industry_bonus;
 
     // Transport infrastructure investments
-    const ti = p.minInvest.transport||{};
+    const ti = invView(p,'transport');
     const trade_ti   = Math.min(2, (ti.roads||0)*0.05 + (ti.railroad||0)*0.07 + (ti.subway||0)*0.07 + (ti.port||0)*0.3);
     const build_ti   = Math.min(2, (ti.roads||0)*0.03 + (ti.railroad||0)*0.07);
     const gdp_ti     = Math.min(2, (ti.railroad||0)*0.13);
@@ -2845,11 +3099,11 @@ function getMinistryBonuses(p){
     if(pop_ti)    out.popGrowth=(out.popGrowth||0)+pop_ti;
 
     // Troop travel speed multiplier (stored for use in deploy calculations)
-    const troopSpeedBonus = (ti.roads||0)*2 + (ti.railroad||0)*5 + Math.round((infraFx(p)?.air||0)*100);
+    const troopSpeedBonus = Math.round((infraFx(p)?.troopLand||0)*100);
     out.troopTravelSpeed = (out.troopTravelSpeed||0) + troopSpeedBonus;
 
     // Sports investments → happiness
-    const si = p.minInvest.sports||{};
+    const si = invView(p,'sports');
     const sports_happy = Math.min(2,
       (si.football_stad||0)*0.2 + (si.basketball_are||0)*0.15 +
       (si.cricket_ground||0)*0.2 + (si.golf_course||0)*0.1 +
@@ -2869,7 +3123,7 @@ function getMinistryBonuses(p){
     const ix = infraFx(p);
     if(ix){ const add=(k,v)=>{ if(v) out[k]=(out[k]||0)+Math.round(v*100)/100; };
       add('happiness',ix.happiness); add('stability',ix.stability); add('popGrowth',ix.popGrowth);
-      add('tradeIncome',ix.trade); add('gdpGrowth',ix.gdp); }
+      add('tradeIncome',ix.trade); add('gdpGrowth',ix.gdp); add('buildSpeed',ix.build); }
   }
   return out;
 }
@@ -4030,7 +4284,7 @@ function getHealthEventEffects(p){
     const tier = p.ministries.health.tier;
     reduction += {1:5, 5:15, 10:28}[tier]||0;
   }
-  const hi = p.minInvest?.health||{};
+  const hi = invView(p,'health');
   reduction += (hi.hospital||0)*2 + (hi.clinic||0)*1.5 + (hi.pharmacy||0)*1 + (hi.research_h||0)*3 + (infraFx(p)?.epidemic||0);
   reduction = Math.min(reduction, 75);
   const scale = 1 - reduction/100;
@@ -9370,8 +9624,9 @@ function popDrivers(c){
   d.goods = (goodsCoverage(c)-0.5)*0.4;                             // −0.2 … +0.2
   d.food  = isP ? (dietEffects(c).popRate||0) : 0;                   // AI is fed by its own established farming
   const inv=c.minInvest||{};
-  Object.entries(POP_INV).forEach(([m,cfg])=>{ const it=inv[m]||{};
+  Object.entries(POP_INV).forEach(([m,cfg])=>{ const it=invView(c,m);
     d[m]=Math.min(cfg.cap, Object.entries(cfg.w).reduce((s,[k,w])=>s+(it[k]||0)*w,0)); });
+  if(isP){ d.housing = housingStats(c).pop; const fx=infraFx(c); if(fx?.popGrowth) d.services=Math.min(0.4, fx.popGrowth*0.4); }
   if(!isP) d.investment = Math.min(0.5, 10*(c.pubInvest||0)/Math.max(1,c.gdp));   // AI: roads, clinics, schools from its budget
   // Happiness: AI gets −0.4…+0.4; the player's trend is scaled by happiness tiers (shown here as its effect)
   d.happiness = isP ? (c.fiscal?.popRate0 ?? 0.30)*(popHappyMult(c.happiness??50)-1) : ((c.happiness??50)-50)/50*0.4;
@@ -9706,12 +9961,8 @@ function processDailyExports(p){
 const SHIP_BATCH_DAYS = 7;                       // cargo is consolidated into a weekly convoy per partner
 const TRADE_SPEED = { sea:600, land:400, handling:2 };   // km per day, days at port/border
 function transportBoosts(p){
-  const ti=p.minInvest?.transport||{}, fx=infraFx(p);
-  return {
-    sea:  Math.min(0.30, (ti.port||0)*0.05) + (fx?.sea||0),
-    land: Math.min(0.30, (ti.roads||0)*0.015 + (ti.railroad||0)*0.03) + (fx?.land||0),
-    handling: Math.max(0.5, TRADE_SPEED.handling - (fx?.handling||0)),
-  };
+  const fx=infraFx(p);         // roads, motorways, railways, seaports, airports and spaceports (Transport Minister)
+  return { sea:fx?.sea||0, land:fx?.land||0, handling:Math.max(0.4, TRADE_SPEED.handling-(fx?.handling||0)) };
 }
 function tradeTravelDays(p, ct){
   let route=null; try{ route=getTradeRoute(p,ct); }catch(e){}
@@ -9986,7 +10237,7 @@ function* processDayTickGen(){
   const _totalInvested = MINISTRIES.reduce((s,m)=>{
     const inv = p.minInvest?.[m.id]||{};
     return s + Object.values(inv).reduce((a,v)=>a+v,0);
-  },0);
+  },0) + infraTotal(p)/5;
   if(_totalInvested > 50)       p.eventModifier += 0.06;
   else if(_totalInvested > 20)  p.eventModifier += 0.03;
 
@@ -10009,7 +10260,7 @@ function* processDayTickGen(){
   // New approval: Happiness × 0.6 + EventModifier + tax approval impact, clamped 0–100
   const taxFxAppr = getTaxEffects(p);
   const newAppr = (p.happiness * 0.6) + (p.eventModifier || 0) + taxFxAppr.approvalMod
-               + (p.fiscal?.apprBase || 0) + psApprovalMod(p);
+               + (p.fiscal?.apprBase || 0) + psApprovalMod(p) + housingStats(p).appr;
   p.appr = Math.max(0, Math.min(100, newAppr));
   p.stability = Math.max(3, Math.min(100, p.stability + (p.appr > 50 ? 0.02 : -0.06)));
   calcMilStrength(p);
@@ -10086,7 +10337,7 @@ function* processDayTickGen(){
   tickFX(p);
   if(p.intel) tickEmbeds(p);
   tickMissions(p);
-  tickAmbassadors(p);
+  tickAmbassadors(p); tickHousing(p);
   tickMilParts(p);
   tickAtomic(p); tickFallout(p);
   tickNeglect(p);
@@ -11265,6 +11516,7 @@ function renderNation(){
       }).join('');
       return `<div class="sec" style="color:#e04080">🦠 Active Health Crises (${active.length})</div>${rows}`;
     })()}
+    ${renderPopIncome(c)}
     <div class="sec">Materials Stockpile</div>
     <div class="mat-bar">
       <div class="mat-title">🏗️ Building Materials</div>
@@ -14549,11 +14801,11 @@ const clamp100 = v => Math.max(0, Math.min(100, v));
 function gdppc(c){ return c.gdp/Math.max(0.1,c.pop); }   // $K per person
 // Beyond the Olympics: major team-sport nations of 2010 (cricket Test nations, football's top sides)
 const SPORT_POWER = { IND:9, PAK:9, AUS:6, GBR:6, ZAF:6, NZL:5, LKA:8, BGD:5, WIN:0, BRA:9, ESP:9, DEU:8, ARG:8, ITA:7, FRA:6, NLD:7, URY:6, PRT:6 };
-function idxSports(c){ const sp=c.minInvest?.sports||{}, t=c.ministries?.sports?.tier||0;
+function idxSports(c){ const sp=invView(c,'sports'), t=c.ministries?.sports?.tier||0;
   return clamp100(12 + (c.sportsLegacy||0) + (SPORT_POWER[c.abbr]||0) + 16*Math.log10(1+(OLYMPIC_2008[c.abbr]||0)) + 4*Math.log10(1+gdppc(c)) + (sp.football_stad||0)*1.5 + (sp.basketball_are||0)*1 + (sp.cricket_ground||0)*1.2 + (sp.golf_course||0)*0.6 + (sp.olympic_center||0)*3 + t*0.8); }
-function idxHealth(c){ const h=c.minInvest?.health||{}, t=c.ministries?.health?.tier||0;
+function idxHealth(c){ const h=invView(c,'health'), t=c.ministries?.health?.tier||0;
   return clamp100(32 + 20*Math.log10(1+gdppc(c)) + (h.hospital||0)*1.2 + (h.clinic||0)*0.5 + (h.pharmacy||0)*0.3 + (h.research_h||0)*2 + t*0.8 - (c.healthEvents?.length||0)*4 - (c.fallout?.length||0)*6); }
-function idxInfra(c){ const tr=c.minInvest?.transport||{}, ho=c.minInvest?.housing||{};
+function idxInfra(c){ const tr=invView(c,'transport'), ho=invView(c,'housing');
   return clamp100(22 + (c.infraLegacy||0) + 22*Math.log10(1+gdppc(c)) + (tr.roads||0)*0.5 + (tr.railroad||0)*1 + (infraFx(c)?.infraIdx||0) + (tr.port||0)*1.5 + (tr.subway||0)*1 + Object.values(ho).reduce((s,v)=>s+v,0)*0.4 - (c.disasters?.length||0)*3); }
 function idxEnvironment(c){ const e=c.minInvest?.environment||{};
   const indus=[...INDUS_KEYS].reduce((s,k)=>s+(c.gd_fac?.[k]||0),0);
@@ -14619,7 +14871,7 @@ function sportReqCheck(c, ev){
   if(r.asia && !ASIA_REGIONS.has(c.region)) out.push('an Asian country');
   if(r.uefa && !isUEFA(c)) out.push('a European (UEFA) country');
   if(r.g20 && !g20Members().includes(c)) out.push('a top-20 economy (G20)');
-  if(r.golf && ((c.minInvest?.sports?.golf_course)||0)<2) out.push('2+ golf courses (Sports Minister)');
+  if(r.golf && ((invView(c,'sports').golf_course)||0)<2) out.push('2+ golf courses (Sports Minister)');
   if(c.wars?.size) out.push('peace (not at war)');
   if(isSanctioned(c)) out.push('no UN sanctions');
   return out;
@@ -15082,7 +15334,7 @@ function renderBudgetSection(p){
     [`⚔️ Military Upkeep${n.warCount?' (wartime ×'+ENTERPRISE.warUpkeep+')':''}`, E.military, 'var(--red2)', 1],
     [`🏗️ Infrastructure Maintenance (${n.infraCount} units)`,       E.infra,       'var(--teal)', 1],
     [`🏛️ Ministry Investment Upkeep (${n.invCount} units)`,         E.ministryInv, 'var(--teal)', 1],
-    [`🏙️ Public Infrastructure Upkeep (${(n.pubInfra||0).toLocaleString()} buildings)`, E.publicInfra||0, 'var(--teal)', 1],
+    [`🏗️ Buildings & Infrastructure Upkeep (${(n.pubInfra||0).toLocaleString()})`, E.publicInfra||0, 'var(--teal)', 1],
     [`🏛️ Embassy Maintenance (${n.embCount})`,                      E.embassies,   'var(--gold)', 1],
     [`💳 Debt Interest (${(p.fiscal?.rate??5).toFixed(1)}%/yr on $${Math.round(p.debt||0)}B)`, E.debt, 'var(--red2)', 1],
     [`📜 Crisis Liability Repayment (${(p.eventDebts||[]).length})`, E.eventDebt, 'var(--gold)', 1],
@@ -15170,6 +15422,7 @@ function renderMinistriesSection(p){
           ? `<div style="font-size:var(--fs-xs);color:${tierColors[sel.tier]||'var(--text3)'};">${sel.name} · +${sel.tier}% · <span style="color:var(--gold)">${fmtDollars((SALARY[sel.tier]||0)*1e9)}/day</span></div>`
           : `<div style="font-size:var(--fs-xs);color:var(--red2);">Vacant — no minister appointed</div>`}
       </div>
+      ${hasBuilds(m.id)?`<button class="eab gold" style="font-size:var(--fs-xs);padding:3px 9px;white-space:nowrap;" onclick="openMinistryModal('${m.id}')" title="Build ${m.id==='housing'?'homes':'facilities'}">🏗️ Build</button>`:''}
       <button class="eab ${sel?'':'primary'}" style="font-size:var(--fs-xs);padding:3px 9px;white-space:nowrap;" onclick="openMinistryModal('${m.id}')">
         ${sel?'Manage':'Appoint'}
       </button>
@@ -15185,7 +15438,7 @@ function renderMinistriesSection(p){
 
   const minBonuses = getMinistryBonuses(p);
   const bonusRows = Object.entries(minBonuses).filter(([,v])=>v>0).map(([k,v])=>{
-    const lbl = {happiness:'😊 Happiness',tradeIncome:'📦 Trade',popGrowth:'👶 Pop Growth',milProduction:'⚔️ Mil Prod',milStrength:'💪 Mil Strength',industryProduction:'🏭 Industry',buildSpeed:'🏗️ Build Speed',gdpGrowth:'📈 GDP Growth',stability:'🏛️ Stability',milMorale:'🎖️ Morale'}[k]||k;
+    const lbl = {troopTravelSpeed:'🪖 Troop Speed',happiness:'😊 Happiness',tradeIncome:'📦 Trade',popGrowth:'👶 Pop Growth',milProduction:'⚔️ Mil Prod',milStrength:'💪 Mil Strength',industryProduction:'🏭 Industry',buildSpeed:'🏗️ Build Speed',gdpGrowth:'📈 GDP Growth',stability:'🏛️ Stability',milMorale:'🎖️ Morale'}[k]||k;
     return `<div style="display:flex;justify-content:space-between;font-size:var(--fs-xs);padding:1px 0;">
       <span style="color:var(--text3)">${lbl}</span><b style="color:var(--green)">+${Math.round(v)}%</b>
     </div>`;
@@ -15194,8 +15447,7 @@ function renderMinistriesSection(p){
   return `
     <div class="sec">⚡ Power Generation</div>
     ${powerSummary}
-    <div class="sec">🏙️ Public Infrastructure</div>
-    ${renderInfraSummary(p)}
+
     <div class="sec">🏛️ Cabinet Ministers</div>
     ${salaryLine}
     <div style="margin-bottom:6px;">${cabinetRows}</div>
@@ -15318,11 +15570,11 @@ function renderMinistryModal(p, m){
     <button onclick="closeMinistryModal()" style="margin-left:auto;background:none;border:none;color:var(--text3);font-size:var(--fs-lg);cursor:pointer;">✕</button>
   </div>
   <div style="padding:14px 20px;">
+    ${renderMinistryBuilds(p, m)}
     <div style="font-size:var(--fs-xs);color:var(--text3);text-transform:uppercase;letter-spacing:.1em;margin-bottom:8px;">Select Minister</div>
     ${candidateCards}
     ${investHtml}
     ${m.id==='power' ? renderPowerPlantsSection(p) : ''}
-    ${infraKeysFor(m.id).length ? `<div style="margin:0 -20px;padding:4px 20px 10px;border-top:1px solid var(--border2);background:rgba(64,160,224,.04);">${renderInfraSection(p, infraKeysFor(m.id), '🏙️ Build Infrastructure')}</div>` : ''}
     ${m.id==='culture' ? renderCultureEventsSection(p, m) : ''}
   </div>
   <div style="padding:8px 20px 14px;">
@@ -15903,10 +16155,8 @@ function deployFillAll(){
 // ── TROOP MOVEMENT — same routes as trade: overland roads/rail, or sealift along shipping lanes ──
 const TROOP_SPEED = { land:250, sea:550, air:2500, mobilise:2 };   // km/day, days to embark
 function troopBoosts(p){
-  const ti=p.minInvest?.transport||{}, fx=infraFx(p);
-  return { land:Math.min(0.40,(ti.roads||0)*0.02+(ti.railroad||0)*0.05) + (fx?.land||0)*0.5,
-           sea: Math.min(0.30,(ti.port||0)*0.05) + (fx?.sea||0)*0.5,
-           air: fx?.air||0 };
+  const fx=infraFx(p);
+  return { land:fx?.troopLand||0, sea:fx?.troopSea||0, air:fx?.air||0 };
 }
 function troopTravel(p, c, units){
   const airOnly = units && Object.keys(units).length && Object.keys(units).every(k=>['fighters','bombers'].includes(k));
@@ -18643,7 +18893,7 @@ const CLOUD_CHUNK = 180000;                         // chars per cloud document 
 const G_SAVE_KEYS = ['unBlocks','sport','unActive','climateAccord','year','month','day','totalDays','wars','trades','market','foodPriceMultiplier','unResolutions','unHistory','unLastProposal','worldGdp0',
   'imfLoans','playerLoans','aiLoanRequests','un','customDissolved','customInvites','coalitions','coalitionApps','markets',
   'goodsMarket','monthStart','autoPauseMonthly','_budgetPeriod','intelTargetId','playerTitle','ceasefires','_rivalsV186'];
-const COUNTRY_SKIP = new Set(['_ports','_bud','_budDay','_pv','_pvV']);           // rebuilt on demand
+const COUNTRY_SKIP = new Set(['_ports','_bud','_budDay','_pv','_pvV','_infraFx','_infraFxDay','_iv','_ivDay']);           // rebuilt on demand
 
 // ═══ A.T.L.A.S ACCOUNTS — username + password, saves kept in the cloud (Supabase) so a game moves
 //     between phone, PC and browser. The game only calls the atlas_* database functions (see cloud/atlas-cloud.sql). ═══
@@ -18854,6 +19104,7 @@ async function loadGame(slot, fromObj){
   if(st.custom){ COALITIONS.CUSTOM = { ...st.custom, eligible:()=>false }; } else delete COALITIONS.CUSTOM;
   G.player = CTRY[st.player];
   ensureLeaders();                                     // saves from before world leaders
+  try{ ensureMinistries(G.player); }catch(e){}           // older saves: capped investments become buildings
   try{ freeOrphanVassals(); unscPurgeVassals(); }catch(e){}   // vassals: only the player keeps them, and none sit on the Security Council
   if(!G._rivalsV186){ G._rivalsV186=true;                       // saves from before v186: old rivalries had healed away completely
     CLIST.forEach(c=>{ if(!c.relBase) return; CLIST.forEach(o=>{ if(c===o) return; const cap=rivalCap(c,o);
@@ -19236,7 +19487,7 @@ document.addEventListener('DOMContentLoaded', mobileSetup);
 // ═══ ANDROID APP: version stamp and self-update ═══
 // The same page runs on claude.ai and inside the Android app (window.AtlasApp). In the app it checks the
 // update server on start (and from the menu), downloads a newer game file and offers to restart into it.
-const ATLAS_BUILD = 211;
+const ATLAS_BUILD = 212;
 // ── PC / Mac app: the game's own website (GitHub Pages) installs as a desktop app from Chrome or Edge ──
 const IS_WEBAPP = /\.github\.io$/i.test(location.hostname);
 const IS_INSTALLED = (()=>{ try{ return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches; }catch(e){ return false; } })();
