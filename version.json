@@ -1,7 +1,7 @@
 {
-  "version": 215,
+  "version": 216,
   "file": "index.html",
   "minApp": 1,
   "apk": "https://github.com/IronMuttz/Project-A.T.L.A.S/raw/main/ATLAS.apk",
-  "notes": "v215: Incomes now follow your economy. On the State tab, Population & Income has a new \"What drives incomes\" box. GDP per person sets the base. Every factory, mine, arms works and power plant adds industrial jobs, which raise wages' share of the economy and grow the middle class (lower inequality). Industrial output adds up to +50% to household incomes. Build industry and grow GDP, and you'll see people move from low to middle and high income; high-net-worth individuals grow with it."
+  "notes": "v216: More population data on the State tab. Ages: children, youth, working age and elderly, with median age and how many dependants each working-age adult supports. Work & study: students (and how many are at university), professionals, industrial, farm and service workers, the unemployed and the unemployment rate, retirees, under-25s, military personnel, high-net-worth and ultra-high-net-worth individuals, and billionaires. They all respond to your choices: schools and universities raise student numbers, education, research and data centres grow professionals, factories add industrial jobs and cut unemployment, better health means more people live to old age, and a big industrial economy creates more of the very rich."
 }
