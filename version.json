@@ -1,7 +1,7 @@
 {
-  "version": 224,
+  "version": 225,
   "file": "index.html",
   "minApp": 1,
   "apk": "https://github.com/IronMuttz/Project-A.T.L.A.S/raw/main/ATLAS.apk",
-  "notes": "Corporate control: every BOI company now has its real number of shares, and you see your % ownership (major shareholder at 5%, board seat at 25%, control at 50%). Big buys pay a takeover premium and push the price up; the company's home country can block a bid for control if relations are below 60. With 50% you run the board: Aramco/Exxon cut or flood oil output (world oil price), Nvidia raises or cuts GPU prices or supplies your country first, Boeing sets aircraft prices, Lockheed/Raytheon prioritise your forces or embargo your enemies, SpaceX gives you Starlink, Pfizer/J&J set drug prices. Controlling owners can also order a special dividend."
+  "notes": "Domestic politics. Every country has 3 parties (real ones for 50+ countries) and a 300-seat parliament. Elections every 4 years, with real first dates (Pakistan May 2013, UK May 2010, USA Nov 2012); hybrid regimes give the incumbent an edge, one-party states and monarchies don't vote. Campaign pledges become promises you must keep; coalitions come with a price. Lose and you lead the opposition while the winners run your country their way (taxes, spending, building, war); hold rallies, organise protests, court the third party and table no-confidence motions to win it back, or topple them in the streets. Unrest, protests and strikes, press freedom, propaganda and corruption. Govern brilliantly for 18 months and the people may ask you to lead for life or defer elections, at no cost. AI governments change at elections and new leaders keep everything their predecessors knew about you."
 }

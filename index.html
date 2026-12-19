@@ -3950,7 +3950,8 @@ function getMultipliers(c){
   const db = (c === G.player) ? getDisasterEffects(c) : {};
   // Health event penalties (only for player country)
   const hb = (c === G.player) ? getHealthEventEffects(c) : {};
-  const g=(key)=>1 + ((lb[key]||0)+(rb[key]||0)+(mb[key]||0)+(db[key]||0)+(hb[key]||0))/100;
+  const pb = (c === G.player) ? polEffects(c) : {};          // strikes and street unrest
+  const g=(key)=>1 + ((lb[key]||0)+(rb[key]||0)+(mb[key]||0)+(db[key]||0)+(hb[key]||0)+(pb[key]||0))/100;
   // Power efficiency multiplier (disasters can reduce this further)
   const basePowerEff = (c === G.player) ? getPowerEfficiencyMult(c) : 1;
   const disasterPowerPenalty = (db.powerEfficiency||0)/100; // negative value
@@ -5844,6 +5845,7 @@ function computeBudgetFresh(p){
     annexed.n++; annexed.pop += t.pop||0; if(t.revolution) annexed.revolts++; if(t.taxExempt) annexed.exempt++;
   });
   const totalIncome   = Object.values(income).reduce((a,b)=>a+b,0);
+  if(isP){ expenses.corruption = polCorrDaily(p, expenses); expenses.politics = polSpendDaily(p); }   // corruption vs your 2010 level; propaganda and concessions
   const totalExpenses = Object.values(expenses).reduce((a,b)=>a+b,0);
   return {
     income, expenses, totalIncome, totalExpenses, annexed,
@@ -9506,7 +9508,7 @@ function onMonthEnd(){
 }
 // Anything on screen that needs the player before the month can carry on
 function ffBlocked(){
-  return ['month-review','crisis-popup','un-vote-modal','conquest-modal','peace-offer','un-lobby','pact-call','liberate-modal','diplo-req','imf-offer','deploy-modal','peace-picker','acct-modal']
+  return ['month-review','crisis-popup','un-vote-modal','conquest-modal','peace-offer','un-lobby','pact-call','liberate-modal','diplo-req','imf-offer','deploy-modal','peace-picker','acct-modal','pol-modal']
            .some(id=>document.getElementById(id)) || !!document.querySelector('.hud-modal-wrap')
          || document.getElementById('evov')?.classList.contains('open') || (G._crisisQueue||[]).length>0 || cinematicActive();
 }
@@ -9573,7 +9575,7 @@ function nextMonthDone(){
   if(nb){ nb.classList.toggle('pending', !!G._ffResume); nb.title = G._ffResume ? `Month paused for a decision: ${G._ffResume.left} days left (they run by themselves when you're done)` : 'Simulate one month (30 days), then pause with a Month in Review'; }
   if(G._ffResume) return;                                            // speed comes back when the whole month is done
   // Back to the speed the player had: straight away, or when the review / decision that is open gets closed
-  const waiting = ['month-review','crisis-popup','un-vote-modal','conquest-modal','peace-offer','un-lobby','pact-call','liberate-modal','diplo-req','imf-offer']
+  const waiting = ['month-review','crisis-popup','un-vote-modal','conquest-modal','peace-offer','un-lobby','pact-call','liberate-modal','diplo-req','imf-offer','pol-modal']
     .some(id=>document.getElementById(id)) || document.getElementById('evov')?.classList.contains('open');
   if(waiting){ G._preModalSpeed = keepSpeed; if(G.speed) setSpd(0); }
   else if(keepSpeed) setSpd(keepSpeed);
@@ -9668,7 +9670,7 @@ function pauseForModal(){
 }
 function resumeFromModal(){
   // Only resume if no blocking modals are still open
-  const blockingModals = ['gift-terr-modal','pact-call','liberate-modal','lc-wrap','nuke-modal','diplo-req','disband-modal','imf-offer','aid-all-modal','aid-modal','proxy-modal','tips-modal','save-modal','un-lobby','peace-offer','conquest-modal','annex-mgmt-modal','deploy-modal','evov','ministry-modal','infra-modal','refugee-modal','terms-modal','union-modal','ult-reply','gift-modal','disaster-modal','health-modal','wb-loan-modal','loan-give-modal','crisis-popup','un-vote-modal','month-review','hdv-offer'];
+  const blockingModals = ['gift-terr-modal','pact-call','liberate-modal','lc-wrap','nuke-modal','diplo-req','disband-modal','imf-offer','aid-all-modal','aid-modal','proxy-modal','tips-modal','save-modal','un-lobby','peace-offer','conquest-modal','annex-mgmt-modal','deploy-modal','evov','ministry-modal','infra-modal','refugee-modal','terms-modal','union-modal','ult-reply','gift-modal','pol-modal','disaster-modal','health-modal','wb-loan-modal','loan-give-modal','crisis-popup','un-vote-modal','month-review','hdv-offer'];
   const anyOpen = blockingModals.some(id=>{
     const el = document.getElementById(id);
     return el && (el.style.display !== 'none') && (el.offsetParent !== null || el.style.position === 'fixed');
@@ -10384,7 +10386,7 @@ function* processDayTickGen(){
   // New approval: Happiness × 0.6 + EventModifier + tax approval impact, clamped 0–100
   const taxFxAppr = getTaxEffects(p);
   const newAppr = (p.happiness * 0.6) + (p.eventModifier || 0) + taxFxAppr.approvalMod
-               + (p.fiscal?.apprBase || 0) + psApprovalMod(p) + housingStats(p).appr + corpApprMod();
+               + (p.fiscal?.apprBase || 0) + psApprovalMod(p) + housingStats(p).appr + corpApprMod() + polApprMod(p);
   p.appr = Math.max(0, Math.min(100, newAppr));
   p.stability = Math.max(3, Math.min(100, p.stability + (p.appr > 50 ? 0.02 : -0.06)));
   calcMilStrength(p);
@@ -10413,7 +10415,7 @@ function* processDayTickGen(){
 
   // ── FISCAL REVIEW: ratings, borrowing costs, defaults, AI budget policy ──
   for(const c of [...CLIST]){ if(c.fiscal && !c.annexedBy && (G.totalDays + c.id) % 30 === 0){ fiscalMonthly(c); yield; } }
-  for(const c of [...CLIST]){ if(c!==p && (G.totalDays + c.id) % 30 === 15){ leaderTurnover(c); aiDiplomaticRow(c); yield; } }
+  for(const c of [...CLIST]){ if(c!==p && (G.totalDays + c.id) % 30 === 15){ leaderTurnover(c); try{ aiPolitics(c); }catch(e){ console.warn('aiPolitics',e); } aiDiplomaticRow(c); yield; } }
 
   yield;
   // ── WAR EFFECTS (daily) ──
@@ -10461,7 +10463,7 @@ function* processDayTickGen(){
   tickFX(p);
   if(p.intel) tickEmbeds(p);
   tickMissions(p);
-  tickAmbassadors(p); tickHousing(p); tickReparations(); tickRefugees(p); tickBloc(p);
+  tickAmbassadors(p); tickHousing(p); tickReparations(); tickRefugees(p); tickBloc(p); try{ tickPolitics(p); }catch(e){ console.warn('politics',e); }
   tickMilParts(p);
   tickAtomic(p); tickFallout(p);
   tickNeglect(p);
@@ -13065,7 +13067,7 @@ function leaderNameFor(c, fem, r, keepLast){
 // why: 'start' (2010 incumbent), 'succession', 'coup', 'independence'
 function makeLeader(c, why){
   if(!c) return null;
-  if(why!=='start' && c.mem?.length) halveMemory(c);          // a new government remembers half
+  // a new leader inherits everything the last one knew (memories are tagged with who was in charge)
   const prev=c.leader, gen=(prev?.gen||0)+1, r=lvRng(lvHash(c.abbr+':'+gen+':'+Math.random()));
   const law=c.governmentLaw||'autocracy', mon=!!LEADER_MONARCH[c.abbr];
   const femP = mon || law==='theocracy' ? 0 : law==='militarism' ? 0.04 : ['W.Europe','Oceania'].includes(c.region) ? 0.32 : ['N.America','S.America','E.Europe'].includes(c.region) ? 0.24 : 0.16;
@@ -13157,10 +13159,11 @@ function leaderTurnover(c){
   let annual = LEADER_MONARCH[c.abbr] ? (age>78?0.12:0.01)
              : ['democracy','free_market','technocracy'].includes(law) ? (yrs>=4?0.30:0.03)
              : (yrs>=10?0.10:0.02);
+  if(c.pol?.elected && !LEADER_MONARCH[c.abbr]) annual = 0.008;      // elections change governments; between them only a rare resignation
   if(age>80) annual+=0.15;
   if(Math.random() >= annual/12) return;
   const old=leaderFull(c);
-  makeLeader(c,'succession');
+  makeLeader(c,'succession'); try{ polTraitFix(c); }catch(e){}
   const p=G.player, close = p && (getDiplo(p,c.abbr).embassyStatus==='active' || p.wars.has(c.id));
   if(close || c.gdp>300) addWorldEv('i','🎙️ New Leader',`${c.flag}${c.name}: ${leaderFull(c)} takes over from ${old}.`, c.flag, '🎙️');
   if(close) addEv('i','🎙️ New Leader',`${leaderFull(c)} now leads ${c.name} (${(c.leader.traits||[]).map(t=>LEADER_TRAITS[t]?.name).join(', ')}).`);
@@ -15510,6 +15513,9 @@ function renderBudgetSection(p){
     [`🏛️ Ministry Investment Upkeep (${n.invCount} units)`,         E.ministryInv, 'var(--teal)', 1],
     [`🏗️ Buildings & Infrastructure Upkeep (${(n.pubInfra||0).toLocaleString()})`, E.publicInfra||0, 'var(--teal)', 1],
     [`🚶 Refugee Support (${fmtPeopleM((p.refugeeCare||[]).reduce((s,r)=>s+r.n,0))})`, E.refugees||0, 'var(--gold)', 1],
+    [`🕳️ Corruption Losses (index ${Math.round(p.pol?.corr||0)}, was ${Math.round(p.pol?.corr0||0)})`, Math.max(0,E.corruption||0), 'var(--red2)', 1],
+    [`🧹 Savings From Lower Corruption (index ${Math.round(p.pol?.corr||0)}, was ${Math.round(p.pol?.corr0||0)})`, Math.max(0,-(E.corruption||0)), 'var(--green)', 0],
+    [`🏛️ Politics (propaganda, concessions)`, E.politics||0, 'var(--gold)', 1],
     [`🏛️ Embassy Maintenance (${n.embCount})`,                      E.embassies,   'var(--gold)', 1],
     [`💳 Debt Interest (${(p.fiscal?.rate??5).toFixed(1)}%/yr on $${Math.round(p.debt||0)}B)`, E.debt, 'var(--red2)', 1],
     [`📜 Crisis Liability Repayment (${(p.eventDebts||[]).length})`, E.eventDebt, 'var(--gold)', 1],
@@ -17811,7 +17817,7 @@ function remember(c, kind, w, text){
   const p=G.player; if(!p || !c || c===p || c.annexedBy) return;
   const M=c.mem=c.mem||[], yr=G.year, last=M.find(m=>m.k===kind && m.y===yr);
   if(last && (kind==='aid'||kind==='refugees'||kind==='spies')){ last.w=Math.max(-25,Math.min(25,last.w+w)); last.t=text; last.d=G.totalDays; }
-  else M.push({ d:G.totalDays, y:yr, k:kind, w, t:text });
+  else M.push({ d:G.totalDays, y:yr, k:kind, w, t:text, ld:c.leader?.name, g:c.pol?.parties?.[c.pol.gov]?.s });
   M.sort((a,b)=>Math.abs(memNow(b))-Math.abs(memNow(a))); if(M.length>10) M.length=10;
   if(c.relBase) c.relBase[p.id]=Math.max(0,Math.min(100,(c.relBase[p.id]??50)+w*0.25));   // part of it never fades
 }
@@ -17848,8 +17854,9 @@ function memoryCallLine(c){
     ceasefire:['You broke the ceasefire'],
   }[m.k];
   if(!L) return '';
-  const s=L[(G.totalDays+m.d)%L.length];
-  return m.now>=0 ? ` ${s}, ${when}.` : ` ${s}, ${when}. We have not forgotten.`;
+  const s=L[(G.totalDays+m.d)%L.length], cur=c.pol?.parties?.[c.pol.gov]?.s;
+  const pre = orig?.ld && c.leader && orig.ld!==c.leader.name ? (orig.g && orig.g===cur ? ' My predecessor briefed me.' : ' I have read the files from the last government.') : '';
+  return m.now>=0 ? `${pre} ${s}, ${when}.` : `${pre} ${s}, ${when}. We have not forgotten.`;
 }
 // A new head of government remembers half of what the last one did
 function halveMemory(c){ (c.mem||[]).forEach(m=>{ m.w*=0.5; }); }
@@ -18318,6 +18325,979 @@ function sendGift(ok){
 }
 function giftButtonHTML(c){ const p=G.player; if(!p||!c||c===p||c.annexedBy||p.wars?.has(c.id)) return '';
   return `<button class="eab gold" style="width:100%;margin:-2px 0 7px" onclick="openGiftModal(${c.id})" title="Give military units, resources, goods or nuclear weapons">🎁 Send a Gift <span style="opacity:.75;font-size:var(--fs-xs)">units · resources · goods · nukes</span></button>`; }
+
+// ═══ DOMESTIC POLITICS — three parties in every country, elections every four years, coalitions, losing power and
+// leading the opposition, toppling a government (majority or the street), protests and strikes, press freedom,
+// propaganda and corruption. AI countries change governments too, and new leaders inherit what the old ones knew. ═══
+const POL_SEATS=300, POL_MAJ=151, POL_TERM=1461, POL_CAMPAIGN=180, POL_MOTION_CD=90, POL_MANDATE=18;
+const POL_CLOSED=new Set(['CHN','PRK','VNM','LAO','CUB','ERI','TKM']);          // one-party states
+const POL_EDGE={ autocracy:0.10, theocracy:0.14, technocracy:0.02 };                // managed or vetted elections
+const PRESS={ free:{n:'Free',v:90,ico:'🗞️'}, partly:{n:'Partly free',v:60,ico:'📰'}, controlled:{n:'Controlled',v:30,ico:'📺'}, state:{n:'State-run',v:10,ico:'📢'} };
+const PRESS_ORDER=['free','partly','controlled','state'];
+const PROP_LV=[{n:'Off',a:0,c:0},{n:'On',a:2.5,c:0.00001},{n:'Heavy',a:5,c:0.00003}];
+const IDEO={
+  com:   { n:'Communist',    pos:-3,   col:'#b51d2a', trait:'nationalist', tax:{incomeTaxRate:4,corporateTaxRate:8,luxuryTaxRate:8}, ps:1.2,  build:['housing','education','health'], war:0.9 },
+  soc:   { n:'Socialist',    pos:-2.4, col:'#e2457a', trait:'dove',        tax:{incomeTaxRate:5,corporateTaxRate:6,luxuryTaxRate:6}, ps:1.15, build:['housing','health','education'], war:0.6 },
+  green: { n:'Green',        pos:-2,   col:'#3fb950', trait:'dove',        tax:{environmentalTaxRate:6,corporateTaxRate:2},           ps:1.05, build:['environment','transport','education'], war:0.4 },
+  left:  { n:'Centre-left',  pos:-1.3, col:'#e2453c', trait:'diplomat',    tax:{incomeTaxRate:3,corporateTaxRate:4,luxuryTaxRate:3}, ps:1.1,  build:['health','education','housing'], war:0.7 },
+  centre:{ n:'Centrist',     pos:0,    col:'#f0a93a', trait:'pragmatist',  tax:{},                                                     ps:1,    build:['transport','education','health'], war:0.8 },
+  pop:   { n:'Populist',     pos:0.3,  col:'#ff7a3d', trait:'nationalist', tax:{incomeTaxRate:-4,luxuryTaxRate:4},                     ps:1.1,  build:['housing','health','sports'], war:1.1 },
+  lib:   { n:'Liberal',      pos:0.9,  col:'#f4d03f', trait:'merchant',    tax:{incomeTaxRate:-3,corporateTaxRate:-5},                 ps:0.95, build:['transport','industry','education'], war:0.7 },
+  reg:   { n:'Ruling party', pos:1.1,  col:'#c9a227', trait:'loyal',       tax:{},                                                     ps:1,    build:['interior','transport','industry'], war:1 },
+  right: { n:'Conservative', pos:1.6,  col:'#3b6fd6', trait:'loyal',       tax:{incomeTaxRate:-3,corporateTaxRate:-4,luxuryTaxRate:-2}, ps:0.92, build:['interior','transport','industry'], war:1.1 },
+  rel:   { n:'Religious',    pos:2,    col:'#1f8a5b', trait:'loyal',       tax:{luxuryTaxRate:4},                                     ps:1.05, build:['education','health','housing'], war:1.1 },
+  mil:   { n:'Military',     pos:2.4,  col:'#7d8f45', trait:'hawk',        tax:{},                                                     ps:0.95, build:['interior','industry','transport'], war:1.5 },
+  nat:   { n:'Nationalist',  pos:2.6,  col:'#8a5cd6', trait:'hawk',        tax:{incomeTaxRate:-1,environmentalTaxRate:-3},             ps:1,    build:['interior','industry','transport'], war:1.4 },
+};
+// Real parties for the bigger countries (the first one governed on 1 Jan 2010) and the date of their next election
+const PARTY_DB={
+  USA:{e:'2012-11-06',p:[['DEM','Democratic Party','left','#3b6fd6'],['GOP','Republican Party','right','#e2453c'],['LIB','Libertarian Party','lib']]},
+  GBR:{e:'2010-05-06',p:[['LAB','Labour Party','left'],['CON','Conservative Party','right'],['LD','Liberal Democrats','lib','#f4a81d']]},
+  IND:{e:'2014-05-07',p:[['INC','Indian National Congress','centre','#19aaed'],['BJP','Bharatiya Janata Party','nat','#ff9933'],['CPI(M)','Communist Party of India (Marxist)','com']]},
+  PAK:{e:'2013-05-11',p:[['PPP',"Pakistan Peoples Party",'left','#e2453c'],['PML-N','Pakistan Muslim League (N)','right','#2e9d4f'],['PTI','Pakistan Tehreek-e-Insaf','pop','#b8388a']]},
+  DEU:{e:'2013-09-22',p:[['CDU','CDU/CSU','right','#a0a8b4'],['SPD','Social Democratic Party','left'],['GRÜNE','Alliance 90/The Greens','green']]},
+  FRA:{e:'2012-05-06',p:[['UMP','Union for a Popular Movement','right'],['PS','Socialist Party','left','#f06292'],['FN','National Front','nat','#5c6bc0']]},
+  JPN:{e:'2012-12-16',p:[['DPJ','Democratic Party of Japan','centre','#e2453c'],['LDP','Liberal Democratic Party','right','#3fb950'],['KOMEITO','Komeito','rel','#f4a81d']]},
+  CHN:{p:[['CPC','Communist Party of China','reg','#e2453c'],['CDL','China Democratic League','centre','#3b6fd6'],['CDP','China Democracy Party','lib']]},
+  RUS:{e:'2011-12-04',p:[['UR','United Russia','reg','#3b6fd6'],['KPRF','Communist Party','com'],['LDPR','Liberal Democratic Party','nat','#f4d03f']]},
+  BRA:{e:'2010-10-03',p:[['PT',"Workers' Party",'left'],['PSDB','Brazilian Social Democracy Party','centre','#3b6fd6'],['MDB','Brazilian Democratic Movement','lib','#3fb950']]},
+  CAN:{e:'2011-05-02',p:[['CPC','Conservative Party','right'],['LPC','Liberal Party','lib','#e2453c'],['NDP','New Democratic Party','left','#ff7a3d']]},
+  AUS:{e:'2010-08-21',p:[['ALP','Australian Labor Party','left'],['LNP','Liberal–National Coalition','right'],['GRN','Australian Greens','green']]},
+  ITA:{e:'2013-02-24',p:[['PdL','The People of Freedom','right'],['PD','Democratic Party','left'],['LN','Northern League','nat','#3fb950']]},
+  ESP:{e:'2011-11-20',p:[['PSOE',"Spanish Socialist Workers' Party",'left'],['PP',"People's Party",'right'],['IU','United Left','com']]},
+  MEX:{e:'2012-07-01',p:[['PAN','National Action Party','right'],['PRI','Institutional Revolutionary Party','centre','#3fb950'],['PRD','Party of the Democratic Revolution','left','#f4d03f']]},
+  TUR:{e:'2011-06-12',p:[['AKP','Justice and Development Party','rel','#f4a81d'],['CHP',"Republican People's Party",'left'],['MHP','Nationalist Movement Party','nat']]},
+  IRN:{e:'2013-06-14',p:[['PRN','Principlists','rel'],['REF','Reformists','lib','#7ed957'],['MOD','Moderation and Development','centre']]},
+  ISR:{e:'2013-01-22',p:[['LIKUD','Likud','right'],['KADIMA','Kadima','centre'],['AVODA','Labor Party','left']]},
+  ZAF:{e:'2014-05-07',p:[['ANC','African National Congress','left','#2e9d4f'],['DA','Democratic Alliance','lib','#3b6fd6'],['COPE','Congress of the People','centre']]},
+  NGA:{e:'2011-04-16',p:[['PDP',"Peoples Democratic Party",'centre','#2e9d4f'],['ACN','Action Congress of Nigeria','lib','#3b6fd6'],['CPC','Congress for Progressive Change','pop']]},
+  EGY:{e:'2011-11-28',p:[['NDP','National Democratic Party','reg'],['FJP','Freedom and Justice Party','rel'],['WAFD','New Wafd Party','lib']]},
+  KOR:{e:'2012-12-19',p:[['GNP','Grand National Party','right'],['DP','Democratic Party','lib','#f4d03f'],['LFP','Liberty Forward Party','nat']]},
+  IDN:{e:'2014-04-09',p:[['PD','Democratic Party','centre','#3b6fd6'],['GOLKAR','Golkar','right','#f4d03f'],['PDI-P','Indonesian Democratic Party of Struggle','left']]},
+  BGD:{e:'2014-01-05',p:[['AL','Awami League','left','#2e9d4f'],['BNP','Bangladesh Nationalist Party','nat','#3b6fd6'],['JP','Jatiya Party','right','#f4d03f']]},
+  IRQ:{e:'2010-03-07',p:[['SoL','State of Law Coalition','rel'],['IRAQIYA','Iraqiya','centre'],['SADR','Sadrist Movement','pop']]},
+  ARG:{e:'2011-10-23',p:[['FPV','Front for Victory','pop','#3b6fd6'],['UCR','Radical Civic Union','centre','#e2453c'],['PRO','Republican Proposal','right','#f4d03f']]},
+  UKR:{e:'2010-02-07',p:[['BYuT','Batkivshchyna','pop','#e2453c'],['PoR','Party of Regions','reg','#3b6fd6'],['UDAR','UDAR','lib','#ff7a3d']]},
+  POL:{e:'2011-10-09',p:[['PO','Civic Platform','lib','#ff7a3d'],['PiS','Law and Justice','nat','#3b6fd6'],['SLD','Democratic Left Alliance','left']]},
+  NLD:{e:'2010-06-09',p:[['CDA','Christian Democratic Appeal','right','#3fb950'],['VVD',"People's Party for Freedom and Democracy",'lib','#3b6fd6'],['PvdA','Labour Party','left']]},
+  SWE:{e:'2010-09-19',p:[['M','Moderate Party','right'],['S','Social Democrats','left'],['SD','Sweden Democrats','nat','#f4d03f']]},
+  GRC:{e:'2012-05-06',p:[['PASOK','PASOK','left','#3fb950'],['ND','New Democracy','right'],['SYRIZA','SYRIZA','soc']]},
+  MYS:{e:'2013-05-05',p:[['BN','Barisan Nasional','reg','#3b6fd6'],['PKR',"People's Justice Party",'lib','#5fd9c4'],['PAS','Malaysian Islamic Party','rel']]},
+  PHL:{e:'2010-05-10',p:[['LAKAS','Lakas–Kampi','right','#3fb950'],['LP','Liberal Party','lib'],['NP','Nacionalista Party','nat','#3b6fd6']]},
+  THA:{e:'2011-07-03',p:[['DP','Democrat Party','right'],['PTP','Pheu Thai Party','pop','#e2453c'],['BJT','Bhumjaithai Party','centre','#5c6bc0']]},
+  KEN:{e:'2013-03-04',p:[['PNU','Party of National Unity','centre','#3b6fd6'],['ODM','Orange Democratic Movement','left','#ff7a3d'],['KANU','KANU','right','#e2453c']]},
+  LKA:{e:'2010-04-08',p:[['UPFA',"United People's Freedom Alliance",'nat','#3b6fd6'],['UNP','United National Party','lib','#3fb950'],['TNA','Tamil National Alliance','centre']]},
+  NZL:{e:'2011-11-26',p:[['NAT','National Party','right'],['LAB','Labour Party','left'],['GRN','Green Party','green']]},
+  IRL:{e:'2011-02-25',p:[['FF','Fianna Fáil','centre','#3fb950'],['FG','Fine Gael','right'],['LAB','Labour Party','left']]},
+  PRT:{e:'2011-06-05',p:[['PS','Socialist Party','left','#f06292'],['PSD','Social Democratic Party','right','#ff7a3d'],['CDS',"CDS – People's Party",'nat','#3b6fd6']]},
+  CHL:{e:'2013-11-17',p:[['CPD','Concertación','left'],['CPC','Coalition for Change','right'],['PRO','Progressive Party','lib']]},
+  COL:{e:'2010-05-30',p:[['U','Social Party of National Unity','right','#ff7a3d'],['PLC','Liberal Party','lib','#e2453c'],['PCC','Conservative Party','nat','#3b6fd6']]},
+  PER:{e:'2011-04-10',p:[['APRA','APRA','centre','#e2453c'],['GP','Gana Perú','pop','#b8388a'],['F2011','Fuerza 2011','right','#f4a81d']]},
+  NOR:{e:'2013-09-09',p:[['AP','Labour Party','left'],['H','Conservative Party','right'],['FrP','Progress Party','nat']]},
+  DNK:{e:'2011-09-15',p:[['V','Venstre','lib','#3b6fd6'],['S','Social Democrats','left'],['DF',"Danish People's Party",'nat','#f4d03f']]},
+  FIN:{e:'2011-04-17',p:[['KESK','Centre Party','centre','#3fb950'],['KOK','National Coalition','right'],['SDP','Social Democrats','left']]},
+  BEL:{e:'2010-06-13',p:[['CD&V','Christian Democrats','right','#f4a81d'],['N-VA','New Flemish Alliance','nat','#5c6bc0'],['PS','Socialist Party','left']]},
+  AUT:{e:'2013-09-29',p:[['SPÖ','Social Democratic Party','left'],['ÖVP',"People's Party",'right','#5fd9c4'],['FPÖ','Freedom Party','nat','#3b6fd6']]},
+  CHE:{e:'2011-10-23',p:[['SVP',"Swiss People's Party",'nat','#3fb950'],['SP','Social Democratic Party','left'],['FDP','FDP.The Liberals','lib','#3b6fd6']]},
+  HUN:{e:'2010-04-11',p:[['MSZP','Hungarian Socialist Party','left'],['FIDESZ','Fidesz','right','#ff7a3d'],['JOBBIK','Jobbik','nat']]},
+  VEN:{e:'2012-10-07',p:[['PSUV','United Socialist Party','soc','#e2453c'],['MUD','Democratic Unity Roundtable','centre','#3b6fd6'],['COPEI','COPEI','right','#3fb950']]},
+  PRK:{p:[['WPK',"Workers' Party of Korea",'reg','#e2453c'],['KSDP','Korean Social Democratic Party','centre'],['CCP','Chondoist Chongu Party','rel']]},
+};
+const PARTY_NAMES={
+  com:['Communist Party',"Workers' Party",'Party of Labour'],
+  soc:['Socialist Party','United Socialist Party','Party of Socialists'],
+  green:['Green Party','Ecology Alliance','The Greens'],
+  left:['Social Democratic Party','Labour Party',"People's Progressive Party",'Democratic Left','Party of Social Justice'],
+  centre:['Democratic Alliance','Centre Party','National Unity Movement','Civic Union','Movement for Democracy',"People's Democratic Party"],
+  pop:["People's Movement",'Justice Party','Forward Movement','Party of the Common People',"Citizens' Front"],
+  lib:['Liberal Party','Free Democrats','Reform Party','Freedom Alliance','Liberal Democratic Party'],
+  reg:['National Front','Party of National Revival',"United People's Party",'National Congress','Party of Order'],
+  right:['National Party','Conservative Party','Republican Party','National Renewal','Christian Democratic Union'],
+  rel_islam:['Justice and Development Party','Islamic Party','Party of the Faithful','Islamic Action Front'],
+  rel_christianity:['Christian Democratic Party',"Christian People's Party",'Family Values Party'],
+  rel_other:['Traditional Values Party','Party of Faith and Heritage'],
+  mil:['National Salvation Council','Armed Forces Council','Supreme Military Council'],
+  nat:['Patriotic Front','Homeland Party','National Rally','Sovereignty Party'],
+};
+const TAXF={ incomeTaxRate:'income tax', corporateTaxRate:'corporate tax', luxuryTaxRate:'luxury tax', environmentalTaxRate:'environmental tax' };
+const PLEDGES={
+  notax:  { ico:'🧾', n:'No new taxes',               d:'No tax rate goes up this term.', live:true },
+  nocut:  { ico:'🏥', n:'No cuts to public services', d:'Public services funding never drops below today\'s level.', live:true },
+  nowar:  { ico:'🕊️', n:'No new wars',                d:'You declare no wars this term.', live:true },
+  growth: { ico:'📈', n:'Grow the economy 12%',       d:'GDP at least 12% bigger by the next election.', end:(p,b)=>p.gdp>=b.gdp*1.12, prog:(p,b)=>`GDP ${(p.gdp/b.gdp*100-100).toFixed(1)}% of +12%` },
+  homes:  { ico:'🏘️', n:'Homes for 5% of the people', d:'Build homes for 5% of the population this term.', end:(p,b)=>housingTotal(p)-b.homes>=b.pop*0.05, prog:(p,b)=>`${fmtPeopleM(Math.max(0,housingTotal(p)-b.homes))} of ${fmtPeopleM(b.pop*0.05)}` },
+  corrupt:{ ico:'🧹', n:'Cut corruption by 10',       d:'Corruption index 10 points lower by the next election.', end:(p,b)=>p.pol.corr<=b.corr-10, prog:(p,b)=>`${(b.corr-p.pol.corr).toFixed(1)} of 10` },
+  edu:    { ico:'🎓', n:'Education +5 points',        d:'Education rate 5 points higher by the next election.', end:(p,b)=>eduRate(p)>=b.edu+5, prog:(p,b)=>`+${(eduRate(p)-b.edu).toFixed(1)} of +5` },
+  happy:  { ico:'😊', n:'Happiness above 55%',        d:'Happiness at 55% or more on election day.', end:p=>(p.happiness||0)>=55, prog:p=>`${Math.round(p.happiness||0)}% of 55%` },
+  jobs:   { ico:'💼', n:'Cut unemployment 2 points',  d:'Unemployment 2 points lower by the next election.', end:(p,b)=>polUnemp(p)<=b.unemp-2, prog:(p,b)=>`${(b.unemp-polUnemp(p)).toFixed(1)} of 2 pts` },
+};
+const COAL_DEMAND={ com:'nocut', soc:'nocut', left:'nocut', pop:'nocut', green:'nowar', centre:'nowar', rel:'nowar', lib:'notax', right:'notax', nat:'notax', reg:'notax', mil:'notax' };
+const PROTESTS={
+  students:  { ico:'🎓', n:'Student protests',      why:'tuition and too few university places' },
+  workers:   { ico:'🏭', n:'General strike',        why:'wages and jobs', strike:true },
+  farmers:   { ico:'🚜', n:"Farmers' blockade",     why:'food prices and subsidies' },
+  housing:   { ico:'🏘️', n:'Housing protests',      why:'rents and the housing shortage' },
+  corruption:{ ico:'🧹', n:'Anti-corruption march', why:'corruption in government' },
+  freedom:   { ico:'📰', n:'Press freedom rally',   why:'censorship' },
+  taxes:     { ico:'🧾', n:'Tax revolt',            why:'high taxes' },
+};
+const OPP_ACTS={
+  rally:  { ico:'📣', n:'Hold a rally',          pc:10, d:'Your party climbs in the polls (fades over the months, so rallies near the election count most).' },
+  protest:{ ico:'✊', n:'Organise protests',      pc:25, d:'Street pressure: unrest rises, more when the government is unpopular. At 100 the government falls. Hard-line governments may arrest your people.' },
+  woo:    { ico:'🤝', n:'Court the third party', pc:15, d:'Win over the third party for a no-confidence vote. Easier when your ideas are close.' },
+  motion: { ico:'🗳️', n:'No-confidence motion',  pc:35, d:'Needs 151 votes. If you and the third party have 151 together you take over at once; otherwise there is a snap election.' },
+};
+const SCANDALS=['A minister is caught taking bribes over a road contract','The party treasurer is linked to offshore accounts','A procurement scandal at the defence ministry','Leaked tapes show a minister selling permits',"A minister's family wins a string of state contracts",'Ghost employees found on a ministry payroll'];
+
+function polElectedLaw(c){ return !!c.pol?.open || (!POL_CLOSED.has(c.abbr) && !LEADER_MONARCH[c.abbr] && c.governmentLaw!=='militarism'); }
+function polDayOf(s){ const [y,m,d]=s.split('-').map(Number); return G.totalDays + Math.round((Date.UTC(y,m-1,d)-Date.UTC(G.year,G.month-1,G.day))/864e5); }
+function polDate(day){ const d=new Date(G.year,G.month-1,G.day+Math.round((day||0)-G.totalDays)); return `${MONTHS[d.getMonth()]} ${d.getFullYear()}`; }
+function polIn(day){ const n=Math.max(0,Math.round(day-G.totalDays)); const y=Math.floor(n/365), m=Math.floor((n%365)/30.4); return n<60 ? `${n} day${n===1?'':'s'}` : y ? `${y}y ${m}m` : `${Math.round(n/30.4)} months`; }
+function polAbbr(n){ const w=n.replace(/[()'.]/g,'').split(/[\s–-]+/).filter(x=>x && !/^(of|the|and|for|de|del|la)$/i.test(x)); return (w.length>1 ? w.map(x=>x[0]).join('') : n.slice(0,4)).toUpperCase(); }
+function ideoDist(a,b){ return Math.abs((IDEO[a]?.pos||0)-(IDEO[b]?.pos||0)); }
+function polClamp(v,a,b){ return Math.max(a,Math.min(b,v)); }
+function polUnemp(p){ try{ return (demographics(p).unempRate||0)*100; }catch(e){ return 6; } }
+function polTemplate(c, r){
+  const law=c.governmentLaw, reg=c.region||'', pick=a=>a[Math.floor(r()*a.length)];
+  if(law==='militarism') return ['mil','reg','lib'];
+  if(POL_CLOSED.has(c.abbr)) return ['reg','centre','lib'];
+  if(LEADER_MONARCH[c.abbr]) return ['reg','rel','lib'];
+  if(law==='theocracy') return ['rel','lib','centre'];
+  if(law==='technocracy') return ['centre','lib','left'];
+  if(law==='autocracy') return ['reg', pick(['lib','centre','pop']), c.religion==='islam' ? 'rel' : pick(['left','nat'])];
+  if(/Europe/.test(reg) || reg==='Oceania'){ const a=pick(['right','left']); return [a, a==='right'?'left':'right', pick(['lib','green','nat'])]; }
+  if(/America/.test(reg)){ const a=pick(['left','right']); return [a, a==='right'?'left':'right', pick(['centre','pop'])]; }
+  if(reg==='M.East' || reg==='N.Africa') return ['rel','lib','nat'];
+  if(/Asia/.test(reg)){ const a=pick(['right','left','centre']); return [a, a==='left'?'right':'left', pick(['pop','lib'])]; }
+  if(/Africa/.test(reg)) return ['centre','pop','lib'];
+  return ['centre','left','right'];
+}
+function polSeats(sh){
+  const w=sh.map(s=>Math.pow(Math.max(0.001,s),1.5)), t=w.reduce((a,b)=>a+b,0), raw=w.map(x=>x/t*POL_SEATS), s=raw.map(Math.floor);
+  let left=POL_SEATS-s.reduce((a,b)=>a+b,0);
+  raw.map((x,i)=>[x-Math.floor(x),i]).sort((a,b)=>b[0]-a[0]).forEach(([,i])=>{ if(left>0){ s[i]++; left--; } });
+  return s;
+}
+function polBestPartner(P, L, skip){
+  const c=[0,1,2].filter(j=>j!==L && j!==skip && P.seats[L]+P.seats[j]>=POL_MAJ).sort((a,b)=>ideoDist(P.parties[L].i,P.parties[a].i)-ideoDist(P.parties[L].i,P.parties[b].i));
+  return c.length ? c[0] : null;
+}
+function polInit(c){
+  const r=lvRng(lvHash('pol:'+c.abbr)), db=PARTY_DB[c.abbr];
+  let parties;
+  if(db) parties=db.p.map(([s,n,i,col])=>({ s, n, i, col:col||IDEO[i].col }));
+  else {
+    const used=new Set();
+    parties=polTemplate(c,r).map(i=>{
+      const key = i==='rel' ? 'rel_'+(c.religion==='islam'?'islam':c.religion==='christianity'?'christianity':'other') : i;
+      const pool=PARTY_NAMES[key]||PARTY_NAMES.centre; let n=pool[Math.floor(r()*pool.length)], k=0;
+      while(used.has(n) && k++<12) n=pool[Math.floor(r()*pool.length)];
+      if(used.has(n)) n='New '+n;
+      used.add(n); return { s:polAbbr(n), n, i, col:IDEO[i].col };
+    });
+  }
+  const ALT=['#5fd9c4','#ff7a3d','#b8388a','#8a5cd6','#f4d03f','#3fb950','#2f9fd6'];
+  parties.forEach((pt,i)=>{ let k=0; while(parties.slice(0,i).some(q=>q.col===pt.col) && k<ALT.length) pt.col=ALT[k++]; });
+  const law=c.governmentLaw, elected=polElectedLaw(c);
+  const g = !elected ? 0.72+r()*0.12 : (law==='democracy'||law==='free_market') ? 0.42+r()*0.1 : 0.5+r()*0.14;
+  const sh=[g,(1-g)*(0.55+r()*0.15),0]; sh[2]=1-sh[0]-sh[1];
+  const P={ v:1, parties, gov:0, coal:null, seats:polSeats(sh), share:sh, elected, nextEl:null, lastEl:null, terms:1, unrest:0, scandals:0, hist:[], appr0:c.appr??45, law };
+  if(P.seats[0]<POL_MAJ) P.coal=polBestPartner(P,0);
+  if(elected){
+    let day = db?.e ? polDayOf(db.e) : G.totalDays + Math.round(150 + r()*(POL_TERM-150));
+    while(day < G.totalDays+20) day += POL_TERM;
+    P.nextEl=day;
+  }
+  c.pol=P;
+  if(c===G.player) polInitPlayer(c);
+  return P;
+}
+function polInitPlayer(p){
+  const P=p.pol, ge=FISCAL_2010[p.abbr]?.ge ?? 0, law=p.governmentLaw;
+  Object.assign(P,{ me:P.gov, opp:false, pc:40, pledges:[], promises:[], fx:[], rallies:0, oppMom:0, will:15, promScore:0, conc:[], good:0,
+    press: law==='democracy'||law==='free_market' ? (ge>0.5?'free':'partly') : law==='technocracy' ? 'partly' : law==='militarism' ? 'state' : 'controlled',
+    prop:0, corr:polClamp(Math.round(52-ge*18),5,92), lastMotion:-999, lastProtest:0, lastCrisis:-999 });
+  P.corr0=P.corr;
+}
+function polOf(c){ if(!c) return null; if(c.pol){ if(c===G.player && c.pol.me==null) polInitPlayer(c); return c.pol; } return polInit(c); }
+function polMakeLeader(c, pt){
+  const keep=c.leader, L=makeLeader(c,'party'); c.leader=keep;
+  const T=IDEO[pt.i]?.trait;
+  if(T && L && !L.traits.includes(T)){ const clash=t=>TRAIT_CLASH.some(([a,b])=>(a===T&&b===t)||(b===T&&a===t)); L.traits=[T,...L.traits.filter(t=>!clash(t))].slice(0,2); }
+  if(L){ L.party=pt.s; L.rank=null; }
+  return L;
+}
+function polLeaderOf(c, i){
+  const P=c.pol; if(!P) return null;
+  if(c===G.player && i===P.me) return null;                 // that's you
+  if(c!==G.player && i===P.gov && !LEADER_MONARCH[c.abbr]) return c.leader;
+  const pt=P.parties[i]; return pt.lead || (pt.lead=polMakeLeader(c,pt));
+}
+function polGovName(c){ const P=c.pol; return P ? P.parties[P.gov].n : ''; }
+// Give a newly chosen leader the governing party's outlook
+function polTraitFix(c){
+  const P=c.pol, L=c.leader; if(!P||!L) return;
+  const pt=P.parties[P.gov], T=IDEO[pt.i]?.trait; L.party=pt.s;
+  if(T && !L.traits.includes(T)){ const clash=t=>TRAIT_CLASH.some(([a,b])=>(a===T&&b===t)||(b===T&&a===t)); L.traits=[T,...L.traits.filter(t=>!clash(t))].slice(0,2); }
+}
+// Vote shares: the governing party is judged on approval (absolute and against where it started), growth, war,
+// time in office, unrest and scandals; the rest of the vote splits between the other two
+function polShares(c, noisy){
+  const P=c.pol, isP=c===G.player, gov=P.gov, appr=c.appr??45, a0=P.appr0??appr;
+  let inc = 0.36 + (appr-45)*(isP?0.0045:0.0015) + (appr-a0)*0.004;     // AI approval is mostly the country's baseline; yours is your record
+  const gy=(c.gdpGrowthRate||0)*36500; inc += polClamp(gy-2,-4,4)*0.006;
+  if(c.wars?.size){ const f=Math.min(...[...c.wars].map(id=>CTRY[id]?frontFor(c,CTRY[id]):0)); inc += f>15?0.02 : f<-15?-0.04 : -0.01; }
+  inc -= 0.025*Math.max(0,(P.terms||1)-1);                                // voters tire of the same faces
+  inc -= (P.unrest||0)*0.0005;
+  inc -= Math.min(5,P.scandals||0)*0.008;
+  inc += POL_EDGE[c.governmentLaw]||0;
+  if(isP && P.me!=null){
+    if(!P.opp) inc += (P.pledges||[]).length*0.012 + (P.promScore||0) + Math.min(0.05,(P.rallies||0)*0.006) + [0,0.01,0.02][P.prop||0]*Math.max(0.2,1.1-PRESS[P.press].v/100);
+    else inc -= Math.min(0.06,(P.oppMom||0)*0.5);
+  }
+  if(noisy) inc += gauss()*0.045;
+  inc=polClamp(inc,0.1,0.78);
+  const others=[0,1,2].filter(i=>i!==gov), big=Math.max(...others.map(j=>P.seats[j])), w={};
+  others.forEach(i=>{
+    w[i]=1 + (P.seats[i]===big?0.3:0) + (noisy?gauss()*0.12:0);
+    if(isP && P.opp && i===P.me) w[i]+=(P.oppMom||0)*4 + (P.pledges||[]).length*0.05;
+    w[i]=Math.max(0.15,w[i]);
+  });
+  const tw=others.reduce((s,i)=>s+w[i],0), sh=[0,0,0]; sh[gov]=inc; others.forEach(i=>sh[i]=(1-inc)*w[i]/tw);
+  return sh;
+}
+function polBaseline(p){ const P=p.pol; return { gdp:p.gdp, homes:housingTotal(p), pop:p.pop, corr:P.corr, edu:eduRate(p), unemp:polUnemp(p), ps:p.fiscal?.psLevel??1,
+  tax:{ incomeTaxRate:p.incomeTaxRate, corporateTaxRate:p.corporateTaxRate, luxuryTaxRate:p.luxuryTaxRate, environmentalTaxRate:p.environmentalTaxRate } }; }
+function polFx(P, v, days, l){ (P.fx=P.fx||[]).push({ v, from:G.totalDays, until:G.totalDays+days, l }); }
+function polApprMod(p){
+  const P=p?.pol; if(!P || P.me==null) return 0;
+  const now=G.totalDays; P.fx=(P.fx||[]).filter(f=>f.until>now);
+  let m=P.fx.reduce((s,f)=>s+f.v*Math.max(0,(f.until-now)/Math.max(1,f.until-f.from)),0);
+  const pv=PRESS[polPress(P)]?.v??60;
+  m += Math.max(0,60-pv)/50*2;                                           // state media spin
+  m += PROP_LV[polProp(P)].a*Math.max(0.2,1.15-pv/100);                 // propaganda works less where the press is free
+  m -= (P.unrest||0)*0.04;
+  return m;
+}
+function polPress(P){ return P.opp ? (P.govPress||P.press||'partly') : (P.press||'partly'); }
+function polProp(P){ return P.opp ? (P.govProp||0) : (P.prop||0); }
+function polEffects(c){ const P=c?.pol; if(!P) return {}; let ind=0; if(P.strike && P.strike.until>G.totalDays) ind-=P.strike.pct; if((P.unrest||0)>=70) ind-=5; return ind ? { industryProduction:ind } : {}; }
+function polSpendDaily(p){ const P=p.pol; if(!P||P.me==null) return 0; const now=G.totalDays;
+  return (P.opp?0:PROP_LV[P.prop||0].c*p.gdp) + (P.conc||[]).filter(x=>x.until>now).reduce((s,x)=>s+x.daily,0); }
+function polCorrDaily(p, E){ const P=p.pol; if(!P||P.me==null) return 0;
+  return ((E.publicServices||0)+(E.infra||0)+(E.ministryInv||0)+(E.publicInfra||0))*((P.corr||0)-(P.corr0??P.corr))/300; }
+
+// ── Government changes ──
+function polSetGov(c, gov, coal, how){
+  const P=c.pol, isP=c===G.player, prev=P.gov, changed=gov!==prev, mon=!!LEADER_MONARCH[c.abbr];
+  let L=null, out=null;
+  if(changed){
+    if(isP){
+      if(prev!==P.me){ out=P.parties[prev].lead; P.parties[prev].lead = out && Math.random()<0.55 ? out : polMakeLeader(c,P.parties[prev]); }
+      if(gov!==P.me){ L=P.parties[gov].lead||polMakeLeader(c,P.parties[gov]); P.parties[gov].lead=L; }
+    } else if(!mon){
+      out=c.leader;
+      P.parties[prev].lead = out && Math.random()<0.55 ? out : null;
+      L=P.parties[gov].lead||polMakeLeader(c,P.parties[gov]);
+      P.parties[gov].lead=null; c.leader=L;
+    }
+    if(L){ L.back = L.terms?.length ? L.terms[L.terms.length-1] : null; L.since=G.year; L.why=how; (L.terms=L.terms||[]).push(G.year); L.party=P.parties[gov].s; }
+    P.terms=1; P.appr0=c.appr??P.appr0; P.scandals=0;
+  } else if(how==='scheduled'||how==='snap'||how==='re-elected') P.terms=(P.terms||1)+1;
+  P.gov=gov; P.coal=coal;
+  return { changed, L, out };
+}
+function polNewsworthy(c){ const p=G.player; if(!p) return c.gdp>400;
+  const r=c.rels?.[p.id]??50; return c.gdp>400 || G.selectedCid===c.id || p.wars?.has(c.id) || r>=70 || r<=20 || getDiplo(p,c.abbr)?.embassyStatus==='active'; }
+function polElection(c, why){
+  const P=polOf(c), isP=c===G.player; if(!P) return;
+  if(isP && !P.opp) polEvalPromises(c);
+  const sh=polShares(c,true), seats=polSeats(sh), before={ gov:P.gov, coal:P.coal, seats:P.seats.slice() };
+  P.seats=seats; P.share=sh; P.lastEl=G.totalDays; P.nextEl=G.totalDays+POL_TERM; P.snap=false;
+  P.hist.unshift({ y:G.year, m:G.month, seats:seats.slice(), sh:sh.map(x=>+x.toFixed(3)) }); if(P.hist.length>6) P.hist.length=6;
+  P.rallies=0; P.oppMom=0; P.promScore=0; P.postponed=false; P.unrest=Math.max(0,(P.unrest||0)-10);
+  if(isP) return polPlayerResult(c, sh, seats, !P.opp, before);
+  polAIForm(c, before, why);
+}
+function polAIForm(c, before, why){
+  const P=c.pol, s=P.seats, L=s.indexOf(Math.max(...s)), coal = s[L]>=POL_MAJ ? null : polBestPartner(P,L);
+  const oldName=c.leader?.name||'the old government', r=polSetGov(c, L, coal, L===before.gov ? 're-elected' : 'election');
+  if(r.changed){ polTraitFix(c); polAffinity(c); }
+  P.hist[0].gov=L;
+  const pt=P.parties[L];
+  if(polNewsworthy(c)){
+    const tail = r.changed ? `${leaderTitle(c)} ${c.leader.name} replaces ${oldName}${r.L?.back?` (back after leading the country in ${r.L.back})`:''}.` : `${c.leader?.name||'The government'} stays in office.`;
+    addWorldEv(r.changed?'w':'i','🗳️ Election',`${c.flag}${c.name}: the ${pt.n} wins ${s[L]}/300 seats${coal!=null?` and governs with the ${P.parties[coal].n}`:''}. ${tail}`, c.flag, '🗳️');
+    if(r.changed && G.player && trustOf(c)) addEv('i',`🧠 ${c.name} Remembers`,`${c.leader.name} has been briefed on ${c.name}'s history with you: trust ${trustOf(c)>=0?'+':''}${Math.round(trustOf(c))} carries over.`);
+  }
+}
+// A new government's outlook is close to yours or far from it
+function polAffinity(c){
+  const p=G.player, pP=p?.pol; if(!pP||!c.pol) return;
+  const d=ideoDist(c.pol.parties[c.pol.gov].i, pP.parties[pP.gov].i), sh = d<0.8 ? 4 : d>2.6 ? -4 : 0;
+  if(sh) relShift(c,p,sh);
+}
+// ── Player election results ──
+function polPlayerResult(p, sh, seats, wasGov, before, noCourt){
+  const P=p.pol, me=P.me, L=seats.indexOf(Math.max(...seats)), others=[0,1,2].filter(i=>i!==me);
+  const third=k=>[0,1,2].find(i=>i!==me&&i!==k), pt=i=>P.parties[i];
+  const table=`<div style="margin:4px 0 10px">${polHemicycleSeats(P.parties, seats, null, null, 300)}
+    ${[0,1,2].sort((a,b)=>seats[b]-seats[a]).map(i=>`<div style="display:flex;align-items:center;gap:7px;font-size:var(--fs-sm);padding:3px 0;border-bottom:1px solid var(--border)">
+      <span style="width:10px;height:10px;border-radius:50%;background:${pt(i).col};flex:none"></span><span style="flex:1">${mEsc(pt(i).n)} ${i===me?'<b style="color:#2f9fd6">(you)</b>':''}</span>
+      <span style="color:var(--text3)">${(sh[i]*100).toFixed(1)}%</span><b style="min-width:42px;text-align:right">${seats[i]}</b>
+      <span style="min-width:40px;text-align:right;font-size:var(--fs-xs);color:${seats[i]-(before?.seats?.[i]||0)>=0?'var(--green)':'var(--red2)'}">${seats[i]-(before?.seats?.[i]||0)>=0?'+':''}${seats[i]-(before?.seats?.[i]||0)}</span></div>`).join('')}
+    <div style="font-size:var(--fs-xs);color:var(--text3);margin-top:4px">151 seats for a majority.</div></div>`;
+  const D={ kind:'result', wasGov, sh, seats, L, table, refused:[] };
+  if(seats[me]>=POL_MAJ){
+    polTakePower(p, null, wasGov?'re-elected':'election');
+    atlasSay?.(wasGov ? `The results are in, ${playerTitle()}. You have been re-elected with a majority.` : `The results are in, ${playerTitle()}. You are back in power.`);
+    return polModal({ tag:'Election night', title: wasGov ? `🎉 Re-elected: ${seats[me]} seats` : `🎉 Back in power: ${seats[me]} seats`, sub:`The ${mEsc(pt(me).n)} wins an outright majority.`, body:table, opts:[{k:'ok',ico:'✅',t:'Form the government',col:'var(--green)'}] }, D);
+  }
+  const W=seats.findIndex((x,i)=>i!==me && x>=POL_MAJ);
+  if(W>=0){
+    D.kind='result'; D.L=W; D.Lp=null;
+    const margin=(sh[W]-sh[me])*100;
+    const opts=[{k:'concede',ico:'🤝',t:'Concede and lead the opposition',d:`The ${mEsc(pt(W).n)} takes over. You can win it back at the next election, by forming a majority, or through the streets.`,col:'var(--teal)'}];
+    if(margin<4 && !noCourt) opts.push({k:'court',ico:'⚖️',t:'Challenge the result in court',d:`The vote was close (${margin.toFixed(1)} points). 30% chance the court orders a recount in your favour; if it fails, approval −4.`,col:'var(--gold)'});
+    if(wasGov) opts.push({k:'refuse',ico:'⛔',t:'Refuse to step down',d:'You keep power, but elections are suspended: approval −15, unrest +40, democracies −15 relations, infamy +25.',col:'var(--red2)'});
+    atlasSay?.(`The results are in, ${playerTitle()}. We have lost.`);
+    return polModal({ tag:'Election night', title:`📉 Defeat: ${seats[me]} seats`, sub:`The ${mEsc(pt(W).n)} wins ${seats[W]} seats and a majority.`, body:table, opts, tint:'rgba(226,69,60,.18)' }, D);
+  }
+  // Hung parliament
+  if(L===me){
+    D.mode='first';
+    return polModal({ tag:'Hung parliament', title:`⚖️ Largest party: ${seats[me]} seats`, sub:'No one has a majority. You get the first chance to form a government.', body:table, opts:polCoalOpts(p,D) }, D);
+  }
+  const t=third(L); D.mode='second'; D.t=t; D.Lp=polBestPartner({ ...P, seats }, L, me);
+  const opts=[];
+  if(seats[me]+seats[t]>=POL_MAJ){ const ch=polWooChance(P,me,t,L); opts.push({k:'woo',ico:'🤝',t:`Form a coalition with the ${mEsc(pt(t).n)}`,d:`Together you have ${seats[me]+seats[t]} seats. ${Math.round(ch*100)}% chance they choose you over the ${mEsc(pt(L).n)}. They will want: ${PLEDGES[COAL_DEMAND[pt(t).i]||'notax'].n}.`,col:'var(--gold)'}); D.ch=ch; }
+  opts.push({k:'concede',ico:'🏛️',t:'Concede and lead the opposition',d:`The ${mEsc(pt(L).n)} forms the government${D.Lp!=null?` with the ${mEsc(pt(D.Lp).n)}`:' alone (minority)'}.`,col:'var(--teal)'});
+  if(wasGov) opts.push({k:'refuse',ico:'⛔',t:'Refuse to step down',d:'Elections suspended: approval −15, unrest +40, democracies −15 relations, infamy +25.',col:'var(--red2)'});
+  return polModal({ tag:'Hung parliament', title:`⚖️ The ${mEsc(pt(L).n)} is largest`, sub:`You came second with ${seats[me]} seats. No one has a majority.`, body:table, opts }, D);
+}
+function polWooChance(P, me, t, L){ const d1=ideoDist(P.parties[me].i,P.parties[t].i), d2=ideoDist(P.parties[L].i,P.parties[t].i); return polClamp(0.35+(d2-d1)*0.15+Math.min(0.15,(P.pc||0)/400),0.08,0.85); }
+function polCoalOpts(p, D){
+  const P=p.pol, me=P.me, seats=D.seats, pt=i=>P.parties[i];
+  const opts=[0,1,2].filter(j=>j!==me).map(j=>{ const acc=polClamp(0.95-0.18*ideoDist(pt(me).i,pt(j).i),0.3,0.95), dem=PLEDGES[COAL_DEMAND[pt(j).i]||'notax'], no=D.refused.includes(j);
+    return { k:'coal'+j, ico:'🤝', t:`Coalition with the ${mEsc(pt(j).n)}`, d: no ? 'They turned you down.' : `${seats[me]+seats[j]} seats together. ${Math.round(acc*100)}% chance they say yes. Their price: ${dem.ico} ${dem.n} (break it and they walk out).`, col:'var(--gold)', dis:no }; });
+  opts.push({ k:'minority', ico:'🏛️', t:'Minority government', d:'Govern alone. The opposition can bring you down with a no-confidence vote if they unite.', col:'var(--teal)' });
+  return opts;
+}
+function polTakePower(p, coal, how){
+  const P=p.pol, wasOpp=P.opp, b=polBaseline(p);
+  P.opp=false; polSetGov(p, P.me, coal, how);
+  P.minority = coal==null && P.seats[P.me]<POL_MAJ;
+  P.promises=(P.pledges||[]).map(k=>({ k, b, st:'active' }));
+  if(coal!=null){ const dk=COAL_DEMAND[P.parties[coal].i]||'notax', ex=P.promises.find(x=>x.k===dk); if(ex) ex.coal=true; else P.promises.push({ k:dk, b, st:'active', coal:true }); }
+  P.pledges=[]; P.rallies=0; P.promScore=0; P.good=0;
+  if(wasOpp){ polFx(P,6,150,'Honeymoon'); P.unrest=Math.max(0,(P.unrest||0)-30); if(P.pressMine) P.press=P.pressMine; if(P.propMine!=null) P.prop=P.propMine; }
+  polBanner(p);
+}
+function polGoOpposition(p, gov, coal, how){
+  const P=p.pol; if(!P.opp){ P.pressMine=P.press; P.propMine=P.prop; }
+  const r=polSetGov(p, gov, coal, how);
+  P.opp=true; P.oppSince=G.totalDays; P.promises=[]; P.pledges=[]; P.minority=false; P.life=false; P.suspended=false; P.elected=true;
+  if(P.nextEl==null || P.nextEl<G.totalDays+30) P.nextEl=G.totalDays+POL_TERM;
+  P.govBase={ incomeTaxRate:p.incomeTaxRate, corporateTaxRate:p.corporateTaxRate, luxuryTaxRate:p.luxuryTaxRate, environmentalTaxRate:p.environmentalTaxRate };
+  const gi=P.parties[gov].i;
+  P.govPress=['mil','reg'].includes(gi)?'controlled' : ['nat','rel'].includes(gi)&&P.press==='free'?'partly' : P.press;
+  P.govProp=['mil','reg','nat','pop'].includes(gi)?1:0;
+  P.pc=Math.max(P.pc||0,30); P.will=15; P.oppMom=0;
+  const L=P.parties[gov].lead;
+  addEv('w','🏛️ In Opposition',`The ${P.parties[gov].n} now governs ${p.name}${L?` under ${L.name}`:''}. They run the country their way; you lead the ${P.parties[P.me].n} in opposition (Governance → Politics).`);
+  addWorldEv('w','🏛️ Change of Government',`${p.flag}${p.name}: the ${P.parties[gov].n} takes power${L?`; ${L.name} leads the country`:''}.`, p.flag, '🏛️');
+  atlasSay?.(`${playerTitle()}, the ${P.parties[gov].n} has formed the government. You now lead the opposition.`);
+  polBanner(p);
+  return r;
+}
+function polRefuse(p){
+  const P=p.pol; P.opp=false; P.elected=false; P.suspended=true; P.nextEl=null; P.minority=false;
+  if(['democracy','free_market','technocracy'].includes(p.governmentLaw)){ p.governmentLaw='autocracy'; p.pendingLaw=null; P.law='autocracy'; }
+  polFx(P,-15,365,'Stolen election'); P.unrest=Math.min(100,(P.unrest||0)+40);
+  p.infamy=(p.infamy||0)+25;
+  CLIST.forEach(x=>{ if(x!==p && !x.annexedBy && ['democracy','free_market'].includes(x.governmentLaw)) relShift(x,p,-15); });
+  addWorldEv('w','⛔ Election Defied',`${p.flag}${p.name}'s leader refuses to accept defeat and suspends elections. Democracies condemn it.`, p.flag, '⛔');
+  addEv('w','⛔ Elections Suspended','You stay in power. Approval −15, unrest +40, democracies −15 relations, infamy +25. Restore elections from Governance → Politics.');
+}
+// ── Promises ──
+function polEvalPromises(p){
+  const P=p.pol; let score=0;
+  (P.promises||[]).forEach(x=>{
+    const D=PLEDGES[x.k]; if(!D || x.st!=='active') return;
+    if(D.live){ x.st='kept'; score+=0.02; return; }
+    const ok=!!D.end(p,x.b); x.st=ok?'kept':'broken'; score+=ok?0.02:-0.03;
+    polFx(P, ok?2:-4, 180, ok?'Promise kept':'Promise broken');
+  });
+  P.promScore=score;
+  const k=(P.promises||[]).filter(x=>x.st==='kept').length, b=(P.promises||[]).filter(x=>x.st==='broken').length;
+  if(k||b) addEv(b?'w':'d','🗳️ Your Record',`Promises kept: ${k}. Broken: ${b}. Voters remember.`);
+}
+function polLiveBreak(k, why){
+  const p=G.player, P=p?.pol; if(!P || P.opp) return;
+  (P.promises||[]).filter(x=>x.k===k && x.st==='active').forEach(x=>{
+    x.st='broken'; P.promScore=(P.promScore||0)-0.03; polFx(P,-4,180,'Broken promise');
+    addEv('w','💔 Promise Broken',`"${PLEDGES[k].n}": ${why}. Approval −4, and voters will remember.`);
+    if(x.coal && P.coal!=null){
+      const pt=P.parties[P.coal]; P.coal=null; P.minority=true; polFx(P,-2,90,'Coalition collapse');
+      addEv('w','🤝 Coalition Collapses',`The ${pt.n} walks out over it. You now lead a minority government: the opposition can bring you down.`);
+      addWorldEv('w','🤝 Coalition Collapses',`${p.flag}${p.name}: the ${pt.n} quits the government.`, p.flag, '🏛️');
+    }
+  });
+}
+function polLiveChecks(p){
+  const P=p.pol; if(P.opp) return;
+  (P.promises||[]).forEach(x=>{
+    if(x.st!=='active') return;
+    if(x.k==='notax'){ const f=Object.keys(TAXF).find(f=>(p[f]||0)>(x.b.tax[f]||0)); if(f) polLiveBreak('notax',`${TAXF[f]} went up to ${p[f]}%`); }
+    if(x.k==='nocut' && (p.fiscal?.psLevel??1)<x.b.ps-0.001) polLiveBreak('nocut',`public services cut to ${Math.round((p.fiscal?.psLevel??1)*100)}%`);
+  });
+}
+function polPledge(k){
+  const p=G.player, P=p?.pol; if(!P) return;
+  if(!P.elected || P.nextEl-G.totalDays>POL_CAMPAIGN){ addEv('w','🗳️ Pledges',`Pledges open ${POL_CAMPAIGN} days before the election.`); return; }
+  P.pledges=P.pledges||[];
+  if(P.pledges.includes(k)) P.pledges=P.pledges.filter(x=>x!==k);
+  else if(P.pledges.length>=3){ addEv('w','🗳️ Pledges','Three pledges at most: drop one first.'); return; }
+  else P.pledges.push(k);
+  polRefreshUI();
+}
+// ── Daily (player) ──
+function tickPolitics(p){
+  const P=polOf(p); if(!P) return;
+  polInstallGuards();
+  const now=G.totalDays;
+  if(P.law!==p.governmentLaw){ polLawChanged(p, P.law, p.governmentLaw); P.law=p.governmentLaw; }
+  const sh=polShares(p,false); P.poll=sh;
+  P.pc=Math.min(100,(P.pc||0)+0.15+Math.max(0,sh[P.me]-0.25)*0.8+(P.opp?0.1:0));
+  const target=polClamp((45-(p.appr??45))*3,0,100);
+  P.unrest=polClamp((P.unrest||0)+(target-(P.unrest||0))*0.006,0,100);
+  if(P.acd){ if(now<P.acd.until){ P.corr=Math.max(2,P.corr-0.05);
+      if(!P.acd.hit && Math.random()<0.25/180){ P.acd.hit=true; polFx(P,-3,120,'Own ministers exposed'); P.scandals=(P.scandals||0)+1;
+        addEv('w','🧹 Investigators Strike Home','The anti-corruption drive has exposed some of your own ministers. Approval −3, but the drive goes on.'); } }
+    else { addEv('d','🧹 Anti-Corruption Drive Ends',`Corruption index now ${Math.round(P.corr)} (was ${Math.round(P.acd.from)}).`); P.acd=null; } }
+  P.conc=(P.conc||[]).filter(x=>x.until>now);
+  if((now+p.id)%30===0) polMonthlyPlayer(p);
+  if(!P.opp) polLiveChecks(p);
+  if(P.elected && P.nextEl!=null){
+    const left=P.nextEl-now;
+    if(left===POL_CAMPAIGN) addEv('i','🗳️ Campaign Season',`The election is in ${polDate(P.nextEl)}. Choose up to 3 pledges and hold rallies (Governance → Politics).`);
+    if(left===30) addEv('w','🗳️ Election in 30 Days',`Polls: ${P.parties.map((x,i)=>`${x.s} ${(sh[i]*100).toFixed(0)}%`).join(' · ')}.`);
+    if(left<=0 && !document.getElementById('pol-modal')) polElection(p,'scheduled');
+  }
+  if(P.unrest>=99 && now-(P.lastCrisis||-999)>120 && !document.getElementById('pol-modal')){ P.lastCrisis=now; P.opp ? polOppStreetWin(p) : polUnrestCrisis(p); }
+  if(P.life && (now+p.id)%30===0) polLifeCheck(p);
+  polBanner(p);
+}
+function polLawChanged(p, from, to){
+  const P=p.pol, was=P.elected; P.elected = !P.suspended && !P.life && polElectedLaw(p);
+  if(!was && P.elected){ P.nextEl=G.totalDays+365; addEv('i','🗳️ Elections Restored',`Under the new system the first election is in ${polDate(P.nextEl)}.`); }
+  if(was && !P.elected){ P.nextEl=null; P.unrest=Math.min(100,(P.unrest||0)+20);
+    CLIST.forEach(x=>{ if(x!==p && !x.annexedBy && ['democracy','free_market'].includes(x.governmentLaw)) relShift(x,p,-4); });
+    addEv('w','🗳️ No More Elections','The new system has no elections. Unrest +20; democracies −4 relations.'); }
+}
+function polMonthlyPlayer(p){
+  const P=p.pol, pv=PRESS[polPress(P)].v;
+  let dc=(pv<40?0.15:pv>=80?-0.12:0) - (eduRate(p)-50)*0.004 + (Math.random()-0.5)*0.2;
+  if(P.opp){ const gi=P.parties[P.gov].i; dc += ['reg','pop','mil'].includes(gi)?0.15 : ['lib','centre','green'].includes(gi)?-0.08 : 0; }
+  P.corr=polClamp(P.corr+dc,2,98);
+  if(Math.random()<P.corr*(pv/100)/700){
+    P.scandals=(P.scandals||0)+1; polFx(P,-4,120,'Scandal');
+    const s=SCANDALS[Math.floor(Math.random()*SCANDALS.length)];
+    addEv('w','📰 Scandal',`${s}. ${P.opp?`It hurts the ${P.parties[P.gov].s} government.`:'Approval −4.'}`);
+  }
+  if(pv<60) CLIST.forEach(x=>{ if(x!==p && !x.annexedBy && ['democracy','free_market'].includes(x.governmentLaw) && (x.rels[p.id]??50)>15 && Math.random()<0.5) relShift(x,p,-(60-pv)/100); });
+  P.will=Math.max(0,(P.will||0)-3); P.oppMom=Math.max(0,(P.oppMom||0)*0.85);
+  if(P.opp){ polGovMonthly(p); polGovPostpone(p); }
+  else { polProtestCheck(p); polConfidenceCheck(p); polCoalitionDrift(p); polMandateCheck(p); }
+}
+// ── The other party runs your country ──
+function polGovMonthly(p){
+  const P=p.pol, pt=P.parties[P.gov], I=IDEO[pt.i]||IDEO.centre, log=[], keepEv=addEv;
+  addEv=function(){}; G._polGovAct=true;
+  try{
+    Object.entries(I.tax||{}).forEach(([f,d])=>{ const tgt=polClamp((P.govBase?.[f]??p[f])+d,1,50), cur=p[f]; if(cur!==tgt){ p[f]=cur+Math.sign(tgt-cur); log.push(`${TAXF[f]} ${cur}%→${p[f]}%`); } });
+    if(p.fiscal){ const cur=p.fiscal.psLevel??1, tgt=I.ps; if(Math.abs(cur-tgt)>0.02){ p.fiscal.psLevel=+polClamp(cur+Math.sign(tgt-cur)*0.05,PS_LEVEL_RANGE[0],PS_LEVEL_RANGE[1]).toFixed(2); log.push(`public services ${Math.round(cur*100)}%→${Math.round(p.fiscal.psLevel*100)}%`); } }
+    let budget = p.treasury>p.gdp*0.01 ? p.treasury*0.12 : 0;
+    (I.build||[]).forEach(min=>{
+      if(budget<=0) return;
+      let k, n;
+      if(min==='housing'){ k='social'; n=Math.max(0, Math.ceil(housingNeed(p)-housingTotal(p))); }
+      else { const keys=Object.keys(INFRA).filter(x=>INFRA[x].min===min && !INFRA[x].house && x!=='spaceport'); if(!keys.length) return;
+        k=keys.sort((a,b)=>infraSat(p,a)-infraSat(p,b))[0]; n=Math.max(0, infraNeed(p,k)-infraCount(p,k)); }
+      const each=infraCostEach(p,k); n=Math.min(n, Math.floor(budget/3/Math.max(1e-6,each)));
+      if(n>0 && p.treasury>=n*each){ buildInfra(k,n); budget-=n*each; log.push(`${n.toLocaleString()}× ${INFRA[k].name}`); }
+    });
+    if(p.wars?.size && G.totalDays-(P.oppSince||0)>60){
+      [...p.wars].forEach(id=>{ const e=CTRY[id]; if(!e) return; const f=frontFor(p,e);
+        if((I.war<1.1 && Math.random()<0.35) || (f<-25 && Math.random()<0.3)){ endWar(p,e); log.push(`made peace with ${e.name}`);
+          addWorldEv('i','🕊️ Peace',`${p.flag}${p.name}'s ${pt.s} government makes peace with ${e.flag}${e.name}.`, p.flag, e.flag); } });
+    }
+  } catch(e){ console.warn('polGovMonthly',e); }
+  finally { addEv=keepEv; G._polGovAct=false; }
+  if(log.length) addEv('i',`🏛️ ${pt.s} Government`,`This month the ${pt.n} government: ${log.join(', ')}.`);
+}
+function polGovPostpone(p){
+  const P=p.pol, gi=P.parties[P.gov].i;
+  if(!['nat','mil','reg'].includes(gi) || (p.appr??50)>=35 || !P.nextEl || P.nextEl-G.totalDays>90 || P.postponed) return;
+  if(Math.random()<0.25){ P.postponed=true; P.nextEl+=365; P.unrest=Math.min(100,(P.unrest||0)+20);
+    addEv('w','⛔ Election Postponed',`The ${P.parties[P.gov].n} government has pushed the election back a year, to ${polDate(P.nextEl)}. Unrest +20. Take it to the streets.`); }
+}
+function polOppStreetWin(p){
+  const P=p.pol, pt=P.parties[P.gov];
+  P.unrest=55; P.postponed=false;
+  if(P.nextEl==null || P.nextEl-G.totalDays>45) P.nextEl=G.totalDays+45;
+  P.snap=true; polFx(P,-5,120,'Government toppled');
+  addWorldEv('w','✊ People Power',`${p.flag}${p.name}: mass protests force the ${pt.n} government to resign.`, p.flag, '✊');
+  atlasSay?.(`${playerTitle()}, the streets have won. The government has resigned. There will be an election.`);
+  polModal({ tag:'Civil unrest', title:'✊ The government falls', sub:`Mass protests have forced the ${mEsc(pt.n)} out. A snap election is set for ${polDate(P.nextEl)}. Campaign hard: choose your pledges in Politics.`, opts:[{k:'ok',ico:'✅',t:'To the campaign',col:'var(--green)'}] }, { kind:'info' });
+}
+// ── Opposition actions ──
+function polThird(P){ return [0,1,2].find(i=>i!==P.me && i!==P.gov); }
+function oppAct(k){
+  const p=G.player, P=p?.pol; if(!P?.opp) return;
+  const A=OPP_ACTS[k]; if(!A) return;
+  if(k==='motion' && G.totalDays-(P.lastMotion||-999)<POL_MOTION_CD){ addEv('w','🗳️ No-Confidence',`Parliament will not hear another motion for ${POL_MOTION_CD-(G.totalDays-P.lastMotion)} days.`); return; }
+  if((P.pc||0)<A.pc){ addEv('w','⚡ Political Capital',`${A.n} needs ${A.pc} political capital; you have ${Math.floor(P.pc||0)}. It builds every day, faster when you poll well.`); return; }
+  P.pc-=A.pc;
+  const gi=P.parties[P.gov].i, t=polThird(P), appr=p.appr??45;
+  if(k==='rally'){ P.oppMom=Math.min(0.1,(P.oppMom||0)+0.012+Math.random()*0.008); polFx(P,-0.6,60,'Opposition rally');
+    addEv('d','📣 Rally',`${fmtNum(Math.round((20+Math.random()*80)*1000))} people turn out for the ${P.parties[P.me].s}. Your party climbs in the polls.`); }
+  if(k==='protest'){ const add=6+Math.max(0,50-appr)*0.35+Math.random()*4; P.unrest=Math.min(100,(P.unrest||0)+add);
+    const hard=['mil','reg','nat'].includes(gi) || p.governmentLaw==='autocracy';
+    if(hard && Math.random()<0.3){ P.pc=Math.max(0,P.pc-10); P.oppMom=Math.min(0.1,(P.oppMom||0)+0.01); polFx(P,-2,90,'Crackdown on protesters');
+      addEv('w','🚔 Crackdown',`Police break up the protests and arrest organisers (−10 political capital). Public sympathy swings your way.`); }
+    else addEv('d','✊ Protests',`Crowds fill the streets against the ${P.parties[P.gov].s} government. Unrest ${Math.round(P.unrest)}/100.`); }
+  if(k==='woo'){ const g=10+Math.max(0,2.5-ideoDist(P.parties[P.me].i,P.parties[t].i))*5+Math.random()*6-(P.coal===t?6:0);
+    P.will=Math.min(100,(P.will||0)+g); addEv('d','🤝 Talks',`The ${P.parties[t].n} warms to you: ${Math.round(P.will)}% would back a no-confidence motion.`); }
+  if(k==='motion') polMotion(p);
+  polRefreshUI();
+}
+function polMotionMath(p){
+  const P=p.pol, s=P.seats, t=polThird(P), def=Math.round(s[P.gov]*Math.max(0,40-(p.appr??45))/100*0.5);
+  return { mine:s[P.me], t, third:s[t], will:P.will||0, def, max:s[P.me]+s[t]+def };
+}
+function polMotion(p){
+  const P=p.pol, M=polMotionMath(p), backs=Math.random()*100<M.will, votes=M.mine+(backs?M.third:0)+M.def, pt=i=>P.parties[i];
+  P.lastMotion=G.totalDays;
+  if(votes>=POL_MAJ){
+    if(backs && P.coal===M.t) P.coal=null;
+    if(backs && M.mine+M.third>=POL_MAJ){
+      addWorldEv('w','🗳️ Government Falls',`${p.flag}${p.name}: the ${pt(P.gov).n} loses a no-confidence vote ${votes}–${POL_SEATS-votes}. The ${pt(P.me).n} and ${pt(M.t).n} form a new government.`, p.flag, '🗳️');
+      polTakePower(p, M.mine>=POL_MAJ?null:M.t, 'no-confidence');
+      atlasSay?.(`${playerTitle()}, the motion has passed. You lead the government again.`);
+      return polModal({ tag:'No-confidence vote', title:`🎉 Motion passed ${votes}–${POL_SEATS-votes}`, sub:`You form a majority with the ${mEsc(pt(M.t).n)} and take back the government. Their price: ${PLEDGES[COAL_DEMAND[pt(M.t).i]||'notax'].n}.`, opts:[{k:'ok',ico:'✅',t:'Take office',col:'var(--green)'}] }, { kind:'info' });
+    }
+    P.nextEl=G.totalDays+60; P.snap=true;
+    addWorldEv('w','🗳️ Government Falls',`${p.flag}${p.name}: the ${pt(P.gov).n} loses a no-confidence vote. Snap election in ${polDate(P.nextEl)}.`, p.flag, '🗳️');
+    return polModal({ tag:'No-confidence vote', title:`🗳️ Motion passed ${votes}–${POL_SEATS-votes}`, sub:`The government has fallen, but no one has a majority to replace it. Snap election: ${polDate(P.nextEl)}.`, opts:[{k:'ok',ico:'✅',t:'To the campaign',col:'var(--green)'}] }, { kind:'info' });
+  }
+  polFx(P,2,60,'Government survives a vote'); P.oppMom=Math.max(0,(P.oppMom||0)-0.01);
+  addEv('w','🗳️ Motion Defeated',`${votes} votes of the 151 needed.${backs?'':` The ${pt(M.t).n} would not back you.`}`);
+}
+// ── Threats to your government ──
+function polProtestCheck(p){
+  const P=p.pol; if(document.getElementById('pol-modal') || G.totalDays-(P.lastProtest||0)<45) return;
+  if(Math.random()>=Math.max(0,(P.unrest||0)-25)/250) return;
+  const w={ students:Math.max(0.2,(55-eduRate(p))/10), workers:Math.max(0.3,polUnemp(p)-5)+Math.max(0,(p.corporateTaxRate||20)-30)/5, farmers:0.5,
+            housing:Math.max(0.2,-(housingStats(p).appr||0)), corruption:Math.max(0,(P.corr-45)/10), freedom:PRESS[P.press].v<40?1.5:0, taxes:Math.max(0,(p.incomeTaxRate||20)-28)/4 };
+  let r=Math.random()*Object.values(w).reduce((a,b)=>a+b,0), type='workers';
+  for(const [k,v] of Object.entries(w)){ r-=v; if(r<=0){ type=k; break; } }
+  P.lastProtest=G.totalDays;
+  const T=PROTESTS[type], size=Math.round((20+(P.unrest||0)*3)*Math.sqrt(Math.max(1,p.pop))/4)*1000, cost=p.gdp*0.0008;
+  const conc = type==='freedom' ? 'Loosen press controls one step.' : type==='taxes' ? 'Cut income tax by 2 points.' : type==='corruption' ? 'Launch an anti-corruption drive at no cost.' : `Meet their demands: ${fmtShort(p.gdp*0.00004)}/day for a year.`;
+  polModal({ tag:'Protests', title:`${T.ico} ${T.n}`, sub:`About ${fmtNum(size)} people are on the streets over ${T.why}. Unrest ${Math.round(P.unrest)}/100.`, tint:'rgba(255,122,61,.15)',
+    opts:[ { k:'negotiate', ico:'🤝', t:'Negotiate', d:`Costs ${fmtShort(cost)} once. Unrest −8.`, col:'var(--teal)' },
+           { k:'concede', ico:'✅', t:'Give them what they want', d:`${conc} Unrest −18, approval +3.`, col:'var(--green)' },
+           { k:'crack', ico:'🚔', t:'Crack down', d:'Unrest −15 now, approval −4, democracies frown. 30% chance it turns into riots.', col:'var(--red2)' },
+           { k:'wait', ico:'⏳', t:'Wait it out', d:`Unrest +6.${T.strike?' Industry −15% for 20 days.':''} It may fizzle.`, col:'var(--text2)' } ] }, { kind:'protest', type, cost });
+}
+function polConfidenceCheck(p){
+  const P=p.pol; if(P.opp || !P.elected || document.getElementById('pol-modal')) return;
+  const s=P.seats, mine=s[P.me]+(P.coal!=null?s[P.coal]:0); if(mine>=POL_MAJ) return;
+  if(Math.random()>=0.06+Math.max(0,45-(p.appr??45))*0.008) return;
+  const opp=[0,1,2].filter(i=>i!==P.me && i!==P.coal), votes=opp.reduce((a,i)=>a+s[i],0); if(votes<POL_MAJ) return;
+  const coh=polClamp((opp.length>1 ? (ideoDist(P.parties[opp[0]].i,P.parties[opp[1]].i)<=1.5?0.85:ideoDist(P.parties[opp[0]].i,P.parties[opp[1]].i)<=3?0.6:0.4) : 0.9) + (45-(p.appr??45))*0.01,0.1,0.95);
+  const small=opp.length>1 ? (s[opp[0]]<s[opp[1]]?opp[0]:opp[1]) : null;
+  const opts=[ { k:'vote', ico:'🗳️', t:'Let it go to a vote', d:`${votes} opposition seats against your ${mine}. ${Math.round(coh*100)}% chance they all vote together and you fall.`, col:'var(--text)' },
+    { k:'whip', ico:'⚡', t:'Win over a few of their MPs (20 political capital)', d:`Chance you fall drops to ${Math.round(Math.max(0.05,coh-0.3)*100)}%.`, col:'var(--gold)', dis:(P.pc||0)<20 } ];
+  if(small!=null) opts.push({ k:'deal', ico:'🤝', t:`Bring the ${mEsc(P.parties[small].n)} into government (25 political capital)`, d:`70% chance they accept and you get a majority. Their price: ${PLEDGES[COAL_DEMAND[P.parties[small].i]||'notax'].n}.`, col:'var(--teal)', dis:(P.pc||0)<25 });
+  opts.push({ k:'snap', ico:'📅', t:'Call a snap election instead', d:'Election in 60 days.', col:'var(--text2)' });
+  polModal({ tag:'No-confidence motion', title:'🗳️ The opposition wants you out', sub:`You lead a minority government. The opposition has tabled a motion of no confidence.`, tint:'rgba(226,69,60,.15)', opts }, { kind:'nc', coh, opp, small });
+}
+function polCoalitionDrift(p){
+  const P=p.pol; if(P.coal==null || (p.appr??50)>=25 || Math.random()>=0.05) return;
+  const pt=P.parties[P.coal]; P.coal=null; P.minority=true;
+  addEv('w','🤝 Coalition Collapses',`With approval at ${Math.round(p.appr)}%, the ${pt.n} abandons your government. You now govern as a minority.`);
+}
+function polUnrestCrisis(p){
+  const P=p.pol, el=P.elected;
+  const opts = el ? [
+      { k:'snap', ico:'📅', t:'Call a snap election', d:'Election in 60 days. Unrest −25.', col:'var(--teal)' },
+      { k:'resign', ico:'🚪', t:'Resign', d:'The opposition forms a government. You lead the opposition.', col:'var(--text2)' },
+      { k:'crack', ico:'🚔', t:'Crack down', d:'Unrest −45, approval −8, press freedom down a step, democracies −6, infamy +10. 25% chance it backfires.', col:'var(--red2)' } ]
+    : [ { k:'reform', ico:'🗳️', t:'Promise free elections', d:'An election in 180 days. Unrest −35.', col:'var(--teal)' },
+        { k:'stepdown', ico:'🚪', t:'Step down', d:'The opposition takes power and calls elections. You lead the opposition.', col:'var(--text2)' },
+        { k:'crack', ico:'🚔', t:'Crack down', d:'Unrest −45, approval −8, press freedom down a step, democracies −6, infamy +10. 25% chance it backfires.', col:'var(--red2)' } ];
+  atlasSay?.(`${playerTitle()}, the people are in the streets. They are demanding change.`);
+  polModal({ tag:'Civil unrest', title:'✊ The people demand change', sub:`Unrest has hit 100. Millions are on the streets and the country is grinding to a halt.`, tint:'rgba(226,69,60,.2)', opts }, { kind:'unrest' });
+}
+// Leader for life: govern brilliantly for long enough and the people offer to drop elections
+function polMandateCheck(p){
+  const P=p.pol; if(!P.elected || P.life || P.opp) return;
+  const g=(p.gdpGrowthRate||0)*36500, good=(p.appr??0)>=68 && g>=2 && (P.unrest||0)<25 && !p.wars?.size;
+  P.good = good ? (P.good||0)+1 : Math.max(0,(P.good||0)-2);
+  if(P.good>=POL_MANDATE && !document.getElementById('pol-modal')){
+    P.good=0;
+    atlasSay?.(`${playerTitle()}, the people have spoken. They want you to stay.`);
+    polModal({ tag:'A grateful nation', title:'👑 The people want you to stay', sub:`After ${POL_MANDATE} months of strong government (approval ${Math.round(p.appr)}%, growth ${g.toFixed(1)}%, calm streets, peace), a petition with millions of names asks you to stay on. Nobody is forcing this: it costs you nothing at home.`, tint:'rgba(240,200,80,.18)',
+      opts:[ { k:'life', ico:'👑', t:'Lead for life', d:'No more elections while the people back you. If approval stays under 40% for 6 months they will want their vote back.', col:'var(--gold)' },
+             { k:'defer', ico:'📅', t:'Defer the next election by 4 years', d:`Next election moves to ${polDate((P.nextEl||G.totalDays)+POL_TERM)}.`, col:'var(--teal)' },
+             { k:'decline', ico:'🗳️', t:'Thank them, keep elections', d:'Approval +3 for being humble.', col:'var(--text2)' } ] }, { kind:'mandate' });
+  }
+}
+function polLifeCheck(p){
+  const P=p.pol; if(!P.life) return;
+  P.lifeBad = (p.appr??50)<40 ? (P.lifeBad||0)+1 : 0;
+  if(P.lifeBad>=6){ P.life=false; P.elected=true; P.nextEl=G.totalDays+365; P.unrest=Math.min(100,(P.unrest||0)+15); P.lifeBad=0;
+    addEv('w','🗳️ The People Want Their Vote Back',`Approval has been under 40% for six months. Your life mandate is over: an election is set for ${polDate(P.nextEl)}. Unrest +15.`);
+    addWorldEv('w','🗳️ Elections Return',`${p.flag}${p.name}: after months of discontent, the life mandate ends and elections return.`, p.flag, '🗳️'); }
+}
+// ── Answers ──
+function polAnswer(k){
+  const M=document.getElementById('pol-modal'); if(!M) return;
+  if(Date.now()-(+M.dataset.t||0)<600) return;
+  const D=G._polD||{ kind:'info' }, p=G.player, P=p?.pol; M.remove(); G._polD=null; resumeFromModal(); if(!p||!P) return;
+  try{
+    if(D.kind==='result') polResultAnswer(p,D,k);
+    else if(D.kind==='protest') polProtestAnswer(p,D,k);
+    else if(D.kind==='nc') polNCAnswer(p,D,k);
+    else if(D.kind==='unrest') polUnrestAnswer(p,D,k);
+    else if(D.kind==='mandate') polMandateAnswer(p,D,k);
+  } catch(e){ console.warn('polAnswer',e); }
+  polRefreshUI();
+}
+function polResultAnswer(p, D, k){
+  const P=p.pol, pt=i=>P.parties[i];
+  if(k==='ok') return;
+  if(k==='concede'){ polGoOpposition(p, D.L, D.Lp!=null?D.Lp:(P.seats[D.L]>=POL_MAJ?null:polBestPartner(P,D.L,P.me)), 'election'); return; }
+  if(k==='court'){
+    if(Math.random()<0.3){ const W=D.L; [P.seats[P.me],P.seats[W]]=[P.seats[W],P.seats[P.me]]; [D.sh[P.me],D.sh[W]]=[D.sh[W],D.sh[P.me]];
+      addEv('d','⚖️ Court Victory','The court orders a recount, and the result flips your way.'); return polPlayerResult(p, D.sh, P.seats, D.wasGov, null, true); }
+    polFx(P,-4,120,'Failed court challenge'); addEv('w','⚖️ Challenge Rejected','The court upholds the result. Approval −4.');
+    polGoOpposition(p, D.L, P.seats[D.L]>=POL_MAJ?null:polBestPartner(P,D.L,P.me), 'election'); return;
+  }
+  if(k==='refuse'){ polRefuse(p); return; }
+  if(k==='minority'){ polTakePower(p, null, D.wasGov?'re-elected':'election'); addEv('i','🏛️ Minority Government',`You govern alone with ${P.seats[P.me]} seats. Watch out for no-confidence votes.`); return; }
+  if(/^coal\d$/.test(k)){
+    const j=+k.slice(4), acc=polClamp(0.95-0.18*ideoDist(pt(P.me).i,pt(j).i),0.3,0.95);
+    if(Math.random()<acc){ polTakePower(p, j, D.wasGov?'re-elected':'election');
+      addEv('d','🤝 Coalition Formed',`You govern with the ${pt(j).n}. Their price: ${PLEDGES[COAL_DEMAND[pt(j).i]||'notax'].n}. Break it and they walk.`); return; }
+    D.refused.push(j);
+    return polModal({ tag:'Hung parliament', title:`❌ The ${mEsc(pt(j).n)} says no`, sub:'Try another partner or govern alone.', body:D.table, opts:polCoalOpts(p,D) }, D);
+  }
+  if(k==='woo'){
+    if(Math.random()<(D.ch||0.3)){ polTakePower(p, D.t, D.wasGov?'re-elected':'election');
+      addEv('d','🤝 Coalition Formed',`The ${pt(D.t).n} backs you over the ${pt(D.L).n}. You lead the government.`); return; }
+    addEv('w','🤝 Talks Fail',`The ${pt(D.t).n} goes with the ${pt(D.L).n}.`);
+    polGoOpposition(p, D.L, P.seats[D.L]+P.seats[D.t]>=POL_MAJ?D.t:null, 'election'); return;
+  }
+}
+function polProtestAnswer(p, D, k){
+  const P=p.pol, T=PROTESTS[D.type];
+  if(k==='negotiate'){ p.treasury-=D.cost; P.unrest=Math.max(0,P.unrest-8); polFx(P,1,60,'Talks with protesters'); addEv('d',`${T.ico} Talks`,`A deal for ${fmtShort(D.cost)}. Unrest −8.`); }
+  if(k==='concede'){
+    P.unrest=Math.max(0,P.unrest-18); polFx(P,3,120,'Protesters heard');
+    if(D.type==='freedom'){ const i=PRESS_ORDER.indexOf(P.press); if(i>0) P.press=PRESS_ORDER[i-1]; }
+    else if(D.type==='taxes') p.incomeTaxRate=Math.max(1,(p.incomeTaxRate||20)-2);
+    else if(D.type==='corruption'){ if(!P.acd) P.acd={ until:G.totalDays+180, from:P.corr }; }
+    else (P.conc=P.conc||[]).push({ daily:p.gdp*0.00004, until:G.totalDays+365, l:T.n });
+    addEv('d',`${T.ico} Demands Met`,'The protesters go home. Unrest −18, approval +3.');
+  }
+  if(k==='crack'){
+    P.unrest=Math.max(0,P.unrest-15); polFx(P,-4,150,'Crackdown');
+    CLIST.forEach(x=>{ if(x!==p && !x.annexedBy && ['democracy','free_market'].includes(x.governmentLaw) && (x.rels[p.id]??50)>30 && Math.random()<0.5) relShift(x,p,-2); });
+    if(Math.random()<0.3){ P.unrest=Math.min(100,P.unrest+30); polFx(P,-3,120,'Riots'); addEv('w','🔥 Riots','The crackdown backfires: riots spread. Unrest +30.'); addWorldEv('w','🔥 Riots',`Riots in ${p.flag}${p.name} after a crackdown on protesters.`, p.flag, '🔥'); }
+    else addEv('w','🚔 Crackdown','The streets are cleared. Unrest −15, approval −4.');
+  }
+  if(k==='wait'){ P.unrest=Math.min(100,P.unrest+6); if(T.strike) P.strike={ until:G.totalDays+20, pct:15 };
+    addEv('w',`${T.ico} Protests Go On`,`Unrest +6.${T.strike?' The strike cuts industrial output 15% for 20 days.':''}`); }
+}
+function polNCAnswer(p, D, k){
+  const P=p.pol, pt=i=>P.parties[i];
+  if(k==='snap'){ P.nextEl=G.totalDays+60; P.snap=true; addEv('i','📅 Snap Election',`You go to the country: election in ${polDate(P.nextEl)}.`); return; }
+  if(k==='deal'){ P.pc-=25; if(Math.random()<0.7){ P.coal=D.small; P.minority=false; const dk=COAL_DEMAND[pt(D.small).i]||'notax';
+      (P.promises=P.promises||[]).push({ k:dk, b:polBaseline(p), st:'active', coal:true });
+      addEv('d','🤝 New Coalition',`The ${pt(D.small).n} joins your government; the motion collapses. Their price: ${PLEDGES[dk].n}.`); return; }
+    addEv('w','🤝 Deal Rejected',`The ${pt(D.small).n} turns you down. The vote goes ahead.`); }
+  let coh=D.coh; if(k==='whip'){ P.pc-=20; coh=Math.max(0.05,coh-0.3); }
+  if(Math.random()<coh){
+    const opp=D.opp, big=opp.length>1&&P.seats[opp[1]]>P.seats[opp[0]]?opp[1]:opp[0], other=opp.find(i=>i!==big);
+    addWorldEv('w','🗳️ Government Falls',`${p.flag}${p.name}: the government loses a no-confidence vote. The ${pt(big).n} forms a new government.`, p.flag, '🗳️');
+    polGoOpposition(p, big, other!=null && P.seats[big]<POL_MAJ ? other : null, 'no-confidence');
+  } else { polFx(P,2,60,'Survived a vote'); addEv('d','🗳️ Motion Defeated','You survive the no-confidence vote.'); }
+}
+function polUnrestAnswer(p, D, k){
+  const P=p.pol;
+  if(k==='snap'){ P.nextEl=G.totalDays+60; P.snap=true; P.unrest=Math.max(0,P.unrest-25); addEv('i','📅 Snap Election',`Election in ${polDate(P.nextEl)}. Unrest −25.`); }
+  if(k==='reform'){ P.life=false; P.suspended=false; P.open=true; P.elected=true; P.nextEl=G.totalDays+180; P.unrest=Math.max(0,P.unrest-35);
+    addEv('d','🗳️ Free Elections Promised',`An election is set for ${polDate(P.nextEl)}. Unrest −35.`); }
+  if(k==='resign' || k==='stepdown'){
+    const others=[0,1,2].filter(i=>i!==P.me), big=P.seats[others[0]]>=P.seats[others[1]]?others[0]:others[1], o=others.find(i=>i!==big);
+    P.open=true; P.unrest=Math.max(0,P.unrest-40);
+    polGoOpposition(p, big, P.seats[big]>=POL_MAJ?null:o, 'resignation');
+    if(k==='stepdown') P.nextEl=G.totalDays+365;
+  }
+  if(k==='crack'){
+    P.unrest=Math.max(0,P.unrest-45); polFx(P,-8,180,'Crackdown'); p.infamy=(p.infamy||0)+10;
+    const i=PRESS_ORDER.indexOf(P.press); if(i<PRESS_ORDER.length-1) P.press=PRESS_ORDER[i+1];
+    CLIST.forEach(x=>{ if(x!==p && !x.annexedBy && ['democracy','free_market'].includes(x.governmentLaw)) relShift(x,p,-6); });
+    if(Math.random()<0.25){ P.unrest=85; polFx(P,-5,120,'Uprising'); addEv('w','🔥 It Backfires','The crackdown fuels an uprising. Unrest 85.'); addWorldEv('w','🔥 Uprising',`Uprising in ${p.flag}${p.name} after a brutal crackdown.`, p.flag, '🔥'); }
+    else addEv('w','🚔 Order Restored','The army clears the streets. Unrest −45, approval −8. The world is watching.');
+  }
+}
+function polMandateAnswer(p, D, k){
+  const P=p.pol;
+  if(k==='life'){ P.life=true; P.elected=false; P.nextEl=null; P.lifeBad=0;
+    addEv('d','👑 Leader for Life','The people have asked you to stay. No more elections while they back you.');
+    addWorldEv('i','👑 Leader for Life',`${p.flag}${p.name}: a hugely popular leader is asked to stay on for life.`, p.flag, '👑'); }
+  if(k==='defer'){ P.nextEl=(P.nextEl||G.totalDays)+POL_TERM; addEv('d','📅 Election Deferred',`By popular demand the next election moves to ${polDate(P.nextEl)}.`); }
+  if(k==='decline'){ polFx(P,3,180,'Humble leader'); addEv('d','🗳️ Elections Stay','You thank the people and keep elections. Approval +3.'); }
+}
+// ── In-power controls ──
+function polRally(){
+  const p=G.player, P=p?.pol; if(!P) return; if(P.opp) return oppAct('rally');
+  if(!P.elected || P.nextEl-G.totalDays>POL_CAMPAIGN){ addEv('w','📣 Rally',`Rallies count from ${POL_CAMPAIGN} days before the election.`); return; }
+  if((P.pc||0)<10){ addEv('w','⚡ Political Capital',`A rally needs 10 political capital; you have ${Math.floor(P.pc||0)}.`); return; }
+  P.pc-=10; P.rallies=(P.rallies||0)+1;
+  addEv('d','📣 Rally',`${fmtNum(Math.round((30+Math.random()*120)*1000))} supporters turn out for the ${P.parties[P.me].s}.`); polRefreshUI();
+}
+function polSnap(){
+  const p=G.player, P=p?.pol; if(!P||P.opp||!P.elected) return;
+  hudConfirm('📅 Call a snap election?',`The election moves to ${polDate(G.totalDays+60)} (60 days). Your poll today: ${((P.poll?.[P.me]||0)*100).toFixed(0)}%.`,'Call it',()=>{ P.nextEl=G.totalDays+60; P.snap=true; addEv('i','📅 Snap Election',`Election in ${polDate(P.nextEl)}.`); polRefreshUI(); });
+}
+function polRestore(){
+  const p=G.player, P=p?.pol; if(!P||P.opp) return;
+  P.suspended=false; P.life=false; P.open=true; P.elected=true; P.nextEl=G.totalDays+180; P.unrest=Math.max(0,(P.unrest||0)-20);
+  CLIST.forEach(x=>{ if(x!==p && !x.annexedBy && ['democracy','free_market'].includes(x.governmentLaw)) relShift(x,p,5); });
+  addEv('d','🗳️ Elections Restored',`An election is set for ${polDate(P.nextEl)}. Unrest −20, democracies +5.`); polRefreshUI();
+}
+function polSetPress(k){
+  const p=G.player, P=p?.pol; if(!P||!PRESS[k]) return; if(P.opp) return polOppToast();
+  const a=PRESS_ORDER.indexOf(P.press), b=PRESS_ORDER.indexOf(k); if(a===b) return;
+  P.press=k;
+  if(b>a){ polFx(P,-2,60,'Press clampdown'); CLIST.forEach(x=>{ if(x!==p && !x.annexedBy && ['democracy','free_market'].includes(x.governmentLaw)) relShift(x,p,-3*(b-a)); });
+    addEv('w',`${PRESS[k].ico} Press: ${PRESS[k].n}`,`State media will spin the news your way, but corruption grows in the dark and democracies dislike it (−${3*(b-a)}).`); }
+  else { polFx(P,1,60,'Press freed'); CLIST.forEach(x=>{ if(x!==p && !x.annexedBy && ['democracy','free_market'].includes(x.governmentLaw)) relShift(x,p,2*(a-b)); });
+    addEv('d',`${PRESS[k].ico} Press: ${PRESS[k].n}`,`A freer press exposes more scandals but keeps corruption down. Democracies approve (+${2*(a-b)}).`); }
+  polRefreshUI();
+}
+function polSetProp(n){ const p=G.player, P=p?.pol; if(!P) return; if(P.opp) return polOppToast(); P.prop=polClamp(n|0,0,2); polRefreshUI(); }
+function polACD(){
+  const p=G.player, P=p?.pol; if(!P) return; if(P.opp) return polOppToast();
+  if(P.acd){ addEv('i','🧹 Anti-Corruption Drive',`Already running: ${P.acd.until-G.totalDays} days left.`); return; }
+  const cost=p.gdp*0.001;
+  hudConfirm('🧹 Launch an anti-corruption drive?',`Costs ${fmtShort(cost)}. Over 180 days corruption falls about 9 points and approval rises 3. There is a 25% chance investigators expose some of your own ministers.`,'Launch',()=>{
+    if(p.treasury<cost){ addEv('w','⚠️ Funds',`Need ${fmtShort(cost)}.`); return; }
+    p.treasury-=cost; P.acd={ until:G.totalDays+180, from:P.corr }; polFx(P,3,180,'Anti-corruption drive');
+    addEv('d','🧹 Anti-Corruption Drive','Investigators are on the case.'); polRefreshUI(); });
+}
+// ── AI countries (monthly) ──
+function aiPolitics(c){
+  if(c.annexedBy) return; const P=polOf(c); if(!P) return;
+  if(P.law!==c.governmentLaw){ P.law=c.governmentLaw; P.elected=polElectedLaw(c); if(P.elected && P.nextEl==null) P.nextEl=G.totalDays+365; if(!P.elected) P.nextEl=null; }
+  const target=polClamp((45-(c.appr??45))*3+(c.wars?.size?10:0),0,100);
+  P.unrest=polClamp((P.unrest||0)+(target-(P.unrest||0))*0.18,0,100);
+  if(Math.random()<0.012) P.scandals=(P.scandals||0)+1;
+  if(P.unrest>=98){
+    if(P.elected){ if(P.nextEl==null || P.nextEl-G.totalDays>60){ P.nextEl=G.totalDays+45; P.unrest=70;
+        if(polNewsworthy(c)) addWorldEv('w','✊ Mass Protests',`${c.flag}${c.name}: protests force the ${P.parties[P.gov].n} government into a snap election.`, c.flag, '✊'); } }
+    else if(Math.random()<0.25) polRegimeFall(c);
+  }
+  if(P.elected && P.nextEl!=null && G.totalDays>=P.nextEl) polElection(c,'scheduled');
+}
+function polRegimeFall(c){
+  const P=c.pol, mon=!!LEADER_MONARCH[c.abbr];
+  const nw=[0,1,2].filter(i=>i!==P.gov).sort((a,b)=>IDEO[P.parties[a].i].pos-IDEO[P.parties[b].i].pos)
+          .sort((a,b)=>(['lib','centre'].includes(P.parties[b].i)?1:0)-(['lib','centre'].includes(P.parties[a].i)?1:0))[0];
+  const old=leaderFull(c);
+  polSetGov(c, nw, null, 'revolution'); P.unrest=40;
+  if(!mon){ polTraitFix(c); if(c.governmentLaw==='autocracy' && Math.random()<0.5) c.governmentLaw='democracy'; P.open=true; P.elected=true; P.nextEl=G.totalDays+365; P.law=c.governmentLaw; }
+  polAffinity(c);
+  addWorldEv('w','🔥 Regime Falls',`${c.flag}${c.name}: after months of unrest, ${mon?'the palace hands power to':`${old} falls and`} the ${P.parties[nw].n}${mon?'':' takes over'}.${P.elected&&!mon?` Elections promised for ${polDate(P.nextEl)}.`:''}`, c.flag, '🔥');
+}
+// ── Opposition: what you can't touch, and what the government does for you ──
+const POL_GUARD='buildInfra buildGoods playerProvideAid orderUnit openGiftModal pDiplo denounceCountry buildPowerPlant buildNR upgradeBloc repairHousing investMinistry embassyAction unscCampaign tradeStock tradeStockTo corpSetPolicy corpSpecialDividend tradeBTC toggleAmbassador suppressNation sellGoods repayNationalDebt repayEventDebt openUnionModal openGovModal liberateVassal giveAid embedSpy developSite buildABM armNuke aidAllTerritories upkSetAll upgradeReserves trainUnit toggleTaxExempt takeWBLoan stateBankWithdraw stateBankDeposit startAtomicProgram signAnnualEvent setWarStrat setUNPlayerVote setDoctrine sendProxyRequest sendGift sendAidAll sendAid sellNR sellForeignBond seizeAssets runIntelOp rolloverLoan releaseReserves recallExpedition proposeUnion proposeUNResolution proposePeaceTerms proposeArmsTreaty playerSueForPeace pAct openWBLoanModal openProxyWar openPeaceTerms openLaunchPad openGiveLoanModal openGiftTerritory openDisband openDeployModal openAidAll nukeLaunchConfirmed levelUpUnit leaveCoalition leaveArmsTreaty issueUltimatum issueBonds inviteToCoalition importResource importFood hostCultureEvent grantIndependence giftTerritories foundCoalition forgiveLoansOf forgiveLoans exportParts expelFromCoalition doVassal doRelease doAnnex dissolveCoalition deployFillAll convertReligion commissionSurvey cancelPact cancelMilOrder cancelEmbassy cancelConstruction callUNVote callLeader buyOffVeto buyForeignBond buyEarlyWarning buildMilFac buildEmbassy bribeUNMember breakTrade blocSummit bidForEvent armsCut appointMinister applyToCoalition setTaxRate setPublicServices setGoodsSplit selectGovOption fundCrisisAid repayIMF repayBondPartial repayBondEarly repayAllEventDebt repayWBLoan repayWBLoanPart confirmWBLoan confirmPLLoan'.split(' ');
+function polBlocked(){ const P=G.player?.pol, e=window.event; return !!(P?.opp && !G._polGovAct && e && /^(click|change|input|pointerup|pointerdown|touchend|keydown|submit|mouseup)$/.test(e.type)); }
+function polOppToast(){
+  const P=G.player?.pol; if(!P) return; if(Date.now()-(G._polToast||0)<2500) return; G._polToast=Date.now();
+  addEv('w','🏛️ In Opposition',`The ${P.parties[P.gov].n} government decides that. As opposition leader you can hold rallies, organise protests, court the third party and table no-confidence motions (Governance → Politics).`);
+}
+function polInstallGuards(){
+  if(window._polGuards) return; window._polGuards=true;
+  POL_GUARD.forEach(n=>{ const f=window[n]; if(typeof f!=='function' || f._polG) return;
+    const g=function(){ if(polBlocked()){ polOppToast(); return; } return f.apply(this,arguments); }; g._polG=true; try{ window[n]=g; }catch(e){} });
+  // Foreign leaders deal with the government, not with you
+  const skip=(n, alt)=>{ const f=window[n]; if(typeof f!=='function' || f._polS) return;
+    const g=function(){ if(G.player?.pol?.opp) return alt ? alt.apply(this,arguments) : false; return f.apply(this,arguments); }; g._polS=true; try{ window[n]=g; }catch(e){} };
+  ['leaderCall','showPactCall','showLiberationPrompt','maybeOfferRestructuring','showUNLobby','showRefugeeOffer'].forEach(n=>skip(n));
+  skip('showConquestPopup', function(att, def){ const P=G.player.pol, hawk=(IDEO[P.parties[P.gov].i]?.war||1)>=1.1;
+    setTimeout(()=>{ try{ (hawk?doAnnex:doVassal)(def.id); addEv('i',`🏛️ ${P.parties[P.gov].s} Government`,`The government ${hawk?'annexes':'makes a vassal of'} ${def.name}.`); }catch(e){} },50); });
+}
+// ── UI ──
+function polInjectCSS(){
+  if(document.getElementById('pol-css')) return;
+  const st=document.createElement('style'); st.id='pol-css';
+  st.textContent=`.pol-card{background:var(--bg3);border:1px solid var(--border2);border-radius:4px;padding:9px 11px;margin-bottom:6px}
+  .pol-prow{display:flex;align-items:center;gap:7px;padding:4px 0;border-bottom:1px solid var(--border);font-size:var(--fs-sm)}
+  .pol-dot{width:10px;height:10px;border-radius:50%;flex:none}.pol-sub{font-size:var(--fs-xs);color:var(--text3)}
+  .pol-tag{font-size:9px;padding:1px 4px;border-radius:3px;margin-left:3px;font-weight:700;letter-spacing:.04em;white-space:nowrap}
+  .pol-tag.g{background:rgba(240,200,80,.18);color:var(--gold)}.pol-tag.c{background:rgba(95,217,196,.16);color:var(--teal)}.pol-tag.y{background:rgba(47,159,214,.2);color:#6cc4f0}
+  .pol-meter{height:6px;background:var(--bg4);border-radius:3px;overflow:hidden;margin-top:2px}.pol-meter>div{height:100%;border-radius:3px}
+  .pol-btns{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}.pol-btns .eab{font-size:var(--fs-xs);padding:2px 8px}
+  .pol-kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:6px 10px;margin-top:6px}
+  .pol-act{border:1px solid var(--border2);border-radius:4px;padding:6px 8px;margin-top:5px;cursor:pointer;background:var(--bg4)}
+  .pol-act:hover{border-color:var(--gold)}.pol-act.off{opacity:.5;cursor:default}
+  #pol-banner{position:fixed;left:50%;transform:translateX(-50%);z-index:880;background:rgba(40,12,14,.92);border:1px solid rgba(226,69,60,.6);border-radius:16px;padding:5px 14px;font-size:12px;color:#ffd9d6;cursor:pointer;white-space:nowrap;max-width:94vw;overflow:hidden;text-overflow:ellipsis;box-shadow:0 2px 12px rgba(0,0,0,.5)}`;
+  document.head.appendChild(st);
+}
+function polHemicycleSeats(parties, seats, gov, coal, W){
+  W=W||300; const H=Math.round(W*0.53), cx=W/2, cy=H-3, R=W*0.48, rows=8, r0=R*0.47;
+  const radii=[...Array(rows)].map((_,i)=>r0+(R-r0)*i/(rows-1)), tot=radii.reduce((s,r)=>s+r,0);
+  const counts=radii.map(r=>Math.round(POL_SEATS*r/tot)); counts[rows-1]+=POL_SEATS-counts.reduce((a,b)=>a+b,0);
+  const pts=[]; radii.forEach((r,i)=>{ const n=counts[i]; for(let j=0;j<n;j++){ const a=Math.PI*(1-(j+0.5)/n); pts.push({ a, x:cx+r*Math.cos(a), y:cy-r*Math.sin(a) }); } });
+  pts.sort((u,v)=>v.a-u.a);
+  const order=[0,1,2].sort((a,b)=>(IDEO[parties[a].i]?.pos||0)-(IDEO[parties[b].i]?.pos||0)), cols=[];
+  order.forEach(i=>{ for(let k=0;k<seats[i];k++) cols.push(i); });
+  const dr=(R-r0)/(rows-1)*0.42, gs=gov!=null?seats[gov]+(coal!=null?seats[coal]:0):null;
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px;display:block;margin:0 auto">${pts.map((s,k)=>{ const i=cols[k]; return `<circle cx="${s.x.toFixed(1)}" cy="${s.y.toFixed(1)}" r="${dr.toFixed(2)}" fill="${parties[i]?.col||'#555'}" opacity="${gov==null||i===gov||i===coal?1:0.5}"/>`; }).join('')}
+    ${gs!=null?`<text x="${cx}" y="${cy-W*0.075}" text-anchor="middle" font-size="${(W*0.085).toFixed(0)}" font-weight="700" fill="#e8edf2" font-family="IBM Plex Sans Condensed,sans-serif">${gs}</text>
+    <text x="${cx}" y="${cy-W*0.03}" text-anchor="middle" font-size="${(W*0.034).toFixed(1)}" fill="#8b97a6" font-family="IBM Plex Sans Condensed,sans-serif">in government</text>
+    <text x="${cx}" y="${cy}" text-anchor="middle" font-size="${(W*0.03).toFixed(1)}" fill="#6b7685" font-family="IBM Plex Sans Condensed,sans-serif">151 to rule</text>`:''}</svg>`;
+}
+function polMeter(v, col){ return `<div class="pol-meter"><div style="width:${polClamp(v,0,100)}%;background:${col}"></div></div>`; }
+function polSectionHTML(p){
+  const P=polOf(p); if(!P) return '';
+  polInjectCSS();
+  const now=G.totalDays, me=P.me, gov=P.gov, poll=P.poll||polShares(p,false), pt=i=>P.parties[i], camp=P.elected && P.nextEl!=null && P.nextEl-now<=POL_CAMPAIGN;
+  const tags=i=>`${i===gov?'<span class="pol-tag g">GOVERNMENT</span>':''}${i===P.coal?'<span class="pol-tag c">COALITION</span>':''}${i===me?'<span class="pol-tag y">YOU</span>':''}`;
+  const ldr=i=> i===me ? 'You' : mEsc(polLeaderOf(p,i)?.name||'—');
+  const rows=[0,1,2].sort((a,b)=>P.seats[b]-P.seats[a]).map(i=>`<div class="pol-prow"><span class="pol-dot" style="background:${pt(i).col}"></span>
+     <div style="flex:1;min-width:0"><div><b>${mEsc(pt(i).n)}</b> ${tags(i)}</div><div class="pol-sub">${mEsc(pt(i).s)} · ${IDEO[pt(i).i]?.n||''} · leader: ${ldr(i)}</div></div>
+     <div style="text-align:right;white-space:nowrap"><b>${P.seats[i]}</b> <span class="pol-sub">seats</span><div class="pol-sub">poll ${(poll[i]*100).toFixed(0)}%</div></div></div>`).join('');
+  const elLine = P.elected ? `🗳️ Next election <b>${polDate(P.nextEl)}</b> <span class="pol-sub">(${polIn(P.nextEl)}${P.snap?', snap':''}${P.postponed?', postponed':''})</span>`
+    : P.life ? '👑 <b>Leader for life</b> <span class="pol-sub">no elections while approval stays above 40%</span>'
+    : P.suspended ? '⛔ <b>Elections suspended</b>' : '🔒 <b>No elections</b> <span class="pol-sub">in this system: only the street can change the government</span>';
+  const unCol=P.unrest>=70?'var(--red2)':P.unrest>=40?'#f19a50':'var(--green)', pv=PRESS[polPress(P)].v;
+  let html=`<div class="sec">🏛️ Politics</div>`;
+  if(P.opp){ const L=polLeaderOf(p,gov);
+    html+=`<div class="pol-card" style="border-color:rgba(226,69,60,.55);background:linear-gradient(135deg,rgba(226,69,60,.14),var(--bg3))">
+      <div style="font-weight:700;color:#ff9a90">🏛️ You are in opposition</div>
+      <div style="font-size:var(--fs-sm);color:var(--text2);margin-top:3px;line-height:1.45">The <b>${mEsc(pt(gov).n)}</b>${P.coal!=null?` (with the ${mEsc(pt(P.coal).s)})`:''} runs ${p.name}${L?` under ${mEsc(L.name)}`:''}: it sets taxes, spending, building and war. You lead the ${mEsc(pt(me).n)}. Win it back at the election, by forming a majority, or through the streets.</div></div>`; }
+  html+=`<div class="pol-card">${polHemicycleSeats(P.parties, P.seats, gov, P.coal, 300)}${rows}
+    <div style="font-size:var(--fs-sm);margin-top:7px">${elLine}</div>
+    <div class="pol-btns">${!P.opp&&P.elected?`<button class="eab" onclick="polSnap()">📅 Call snap election</button>`:''}${!P.opp&&(P.suspended||P.life)?`<button class="eab" onclick="polRestore()">🗳️ Restore elections</button>`:''}<button class="eab" onclick="polRenameOpen()">✏️ Your party</button></div>
+    <div class="pol-kv">
+      <div><div class="pol-sub">✊ Unrest <b style="color:${unCol}">${Math.round(P.unrest)}</b>/100</div>${polMeter(P.unrest,unCol)}</div>
+      <div><div class="pol-sub">⚡ Political capital <b style="color:var(--text)">${Math.floor(P.pc||0)}</b>/100</div>${polMeter(P.pc||0,'#2f9fd6')}</div>
+      <div><div class="pol-sub">🕳️ Corruption <b style="color:var(--text)">${Math.round(P.corr)}</b> <span>(was ${Math.round(P.corr0)})</span></div>${polMeter(P.corr,'#c9a227')}</div>
+      ${!P.opp&&P.elected?`<div><div class="pol-sub">👑 Mandate <b style="color:var(--gold)">${P.good||0}</b>/${POL_MANDATE} strong months</div>${polMeter((P.good||0)/POL_MANDATE*100,'var(--gold)')}</div>`:''}
+    </div>
+    ${!P.opp&&P.elected?`<div class="pol-sub" style="margin-top:4px">A strong month: approval 68%+, growth 2%+, unrest under 25, no wars. ${POL_MANDATE} of them and the people may ask you to stay for life.</div>`:''}
+  </div>`;
+  if(camp){
+    html+=`<div class="pol-card"><div style="font-weight:700;color:var(--gold)">🗳️ Campaign · ${polIn(P.nextEl)} to go</div>
+      <div class="pol-sub" style="margin:2px 0 4px">Pick up to 3 pledges (+1.2% each on election day). If you win, they become promises: keep them for a boost next time, break them and pay.</div>
+      <div class="pol-btns">${Object.entries(PLEDGES).map(([k,x])=>`<button class="eab ${(P.pledges||[]).includes(k)?'primary':''}" title="${mEsc(x.d)}" onclick="polPledge('${k}')">${x.ico} ${x.n}</button>`).join('')}</div>
+      <div class="pol-btns"><button class="eab primary" onclick="polRally()">📣 Hold a rally (10 ⚡)</button><span class="pol-sub" style="align-self:center">${P.opp?`momentum +${((P.oppMom||0)*100).toFixed(1)}`:`${P.rallies||0} rallies held`}</span></div></div>`;
+  }
+  if(!P.opp && (P.promises||[]).length){
+    html+=`<div class="pol-card"><div style="font-weight:700">📜 Promises this term</div>${P.promises.map(x=>{ const D=PLEDGES[x.k]; if(!D) return '';
+      const st=x.st==='broken'?'<b style="color:var(--red2)">broken</b>':x.st==='kept'?'<b style="color:var(--green)">kept</b>':'<span style="color:var(--gold)">in progress</span>';
+      return `<div class="pol-prow"><span>${D.ico}</span><div style="flex:1">${D.n}${x.coal?' <span class="pol-tag c">COALITION DEAL</span>':''}<div class="pol-sub">${D.prog&&x.st==='active'?D.prog(p,x.b):D.d}</div></div><div>${st}</div></div>`; }).join('')}</div>`;
+  }
+  if(!P.opp){
+    html+=`<div class="pol-card"><div style="font-weight:700">📰 Press and propaganda</div>
+      <div class="pol-btns">${PRESS_ORDER.map(k=>`<button class="eab ${P.press===k?'primary':''}" onclick="polSetPress('${k}')">${PRESS[k].ico} ${PRESS[k].n}</button>`).join('')}</div>
+      <div class="pol-sub" style="margin-top:3px">Tighter control spins the news your way (+${(Math.max(0,60-pv)/50*2).toFixed(1)} approval now) but corruption grows, fewer scandals come out until they explode, and democracies cool on you.</div>
+      <div class="pol-btns">${PROP_LV.map((x,i)=>`<button class="eab ${(P.prop||0)===i?'primary':''}" onclick="polSetProp(${i})">📢 Propaganda ${x.n}${x.c?` · ${fmtShort(x.c*p.gdp)}/day`:''}</button>`).join('')}</div>
+      <div class="pol-sub" style="margin-top:3px">Propaganda adds up to +${PROP_LV[2].a} approval, less where the press is free (now +${(PROP_LV[P.prop||0].a*Math.max(0.2,1.15-pv/100)).toFixed(1)}).</div>
+      <div class="pol-btns"><button class="eab" onclick="polACD()">🧹 ${P.acd?`Anti-corruption drive · ${P.acd.until-now} days left`:`Anti-corruption drive · ${fmtShort(p.gdp*0.001)}`}</button></div></div>`;
+  } else {
+    const M=polMotionMath(p), t=M.t;
+    html+=`<div class="pol-card"><div style="font-weight:700;color:var(--gold)">✊ Opposition HQ · ⚡ ${Math.floor(P.pc||0)}</div>
+      ${Object.entries(OPP_ACTS).map(([k,A])=>{ const cd=k==='motion'?POL_MOTION_CD-(now-(P.lastMotion||-999)):0, off=(P.pc||0)<A.pc||cd>0;
+        return `<div class="pol-act ${off?'off':''}" onclick="oppAct('${k}')"><div style="display:flex;justify-content:space-between;gap:6px"><b>${A.ico} ${k==='woo'?`Court the ${mEsc(pt(t).n)}`:A.n}</b><span class="pol-sub">${cd>0?`${cd} days`:`${A.pc} ⚡`}</span></div><div class="pol-sub" style="margin-top:2px;line-height:1.35">${A.d}</div></div>`; }).join('')}
+      <div class="pol-sub" style="margin-top:7px;line-height:1.5">No-confidence maths: your ${M.mine} + the ${mEsc(pt(t).s)}'s ${M.third} (${Math.round(M.will)}% willing) + about ${M.def} rebels from the government = up to <b style="color:${M.max>=POL_MAJ?'var(--green)':'var(--red2)'}">${M.max}</b> of 151.</div>
+      <div class="pol-sub">Government approval ${Math.round(p.appr)}% · scandals this term ${P.scandals||0} · unrest ${Math.round(P.unrest)}/100 (100 brings it down).</div></div>`;
+  }
+  if(P.hist?.length) html+=`<div class="pol-card"><div style="font-weight:700">📊 Past elections</div>${P.hist.slice(0,4).map(h=>`<div class="pol-sub" style="padding:2px 0">${MONTHS[(h.m||1)-1]} ${h.y}: ${[0,1,2].sort((a,b)=>h.seats[b]-h.seats[a]).map(i=>`<span style="color:${pt(i).col}">●</span> ${mEsc(pt(i).s)} ${h.seats[i]}`).join(' · ')}</div>`).join('')}</div>`;
+  return html;
+}
+function polCountryHTML(c){
+  const P=polOf(c); if(!P) return ''; polInjectCSS();
+  const pt=i=>P.parties[i], g=pt(P.gov), tot=POL_SEATS;
+  const bar=[0,1,2].sort((a,b)=>(i=>i===P.gov?0:i===P.coal?1:2)(a)-(i=>i===P.gov?0:i===P.coal?1:2)(b)).map(i=>`<div title="${mEsc(pt(i).n)} ${P.seats[i]}" style="width:${P.seats[i]/tot*100}%;background:${pt(i).col};opacity:${i===P.gov||i===P.coal?1:0.5}"></div>`).join('');
+  return `<div class="pol-card" style="margin-top:6px;font-size:var(--fs-sm)">
+    <div>🏛️ <b>${mEsc(g.n)}</b> <span class="pol-sub">${IDEO[g.i]?.n||''} · ${P.seats[P.gov]}/300${P.coal!=null?` + ${mEsc(pt(P.coal).s)} ${P.seats[P.coal]}`:''}</span></div>
+    <div style="display:flex;height:6px;border-radius:3px;overflow:hidden;margin:4px 0;gap:1px">${bar}</div>
+    <div class="pol-sub">${[0,1,2].filter(i=>i!==P.gov).map(i=>`<span style="color:${pt(i).col}">●</span> ${mEsc(pt(i).s)} ${P.seats[i]}${polLeaderOf(c,i)?` (${mEsc(polLeaderOf(c,i).name)})`:''}`).join(' · ')}</div>
+    <div class="pol-sub" style="margin-top:2px">${P.elected?`🗳️ Next election ${polDate(P.nextEl)}`:LEADER_MONARCH[c.abbr]?'👑 Monarchy: no elections':'🔒 No elections'} · ✊ unrest ${Math.round(P.unrest||0)}${c.leader?.back?` · ${mEsc(c.leader.name)} is back (last in office ${c.leader.back})`:''}</div></div>`;
+}
+function polBanner(p){
+  const P=p?.pol; let b=document.getElementById('pol-banner');
+  if(!P?.opp){ b?.remove(); document.body.classList.remove('pol-opp'); return; }
+  document.body.classList.add('pol-opp'); polInjectCSS();
+  if(!b){ b=document.createElement('div'); b.id='pol-banner'; b.onclick=()=>{ try{ if(isMobile()) mobGo('govern'); else showLP(document.querySelector('.lpt[data-p=govern]'),'govern'); }catch(e){} }; document.body.appendChild(b); }
+  const tb=document.querySelector('.topbar'), r=tb?.getBoundingClientRect(); b.style.top=((r&&r.bottom>0?r.bottom:56)+6)+'px';
+  const L=polLeaderOf(p,P.gov);
+  b.textContent=`🏛️ OPPOSITION · ${P.parties[P.gov].s} governs${L?` (${L.name})`:''} · election ${polDate(P.nextEl)} · ✊ ${Math.round(P.unrest)} · ⚡ ${Math.floor(P.pc||0)}`;
+}
+function polRefreshUI(){ try{ if(document.getElementById('lp-govern')?.classList.contains('on')){ const el=document.getElementById('lp-govern'), host=el.parentElement, st=host?.scrollTop||0; renderGovPanelInline(); if(host) host.scrollTop=st; } polBanner(G.player); }catch(e){} }
+function polModal(o, D){
+  document.getElementById('pol-modal')?.remove(); pauseForModal(); polInjectCSS();
+  G._polD=D||{ kind:'info' };
+  const M=document.createElement('div'); M.id='pol-modal'; M.dataset.t=Date.now();
+  M.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:9450;display:flex;align-items:center;justify-content:center;';
+  const opt=x=>`<div ${x.dis?'':`onclick="polAnswer('${x.k}')"`} style="cursor:${x.dis?'default':'pointer'};opacity:${x.dis?0.45:1};border:1px solid ${x.col||'var(--border2)'};border-radius:5px;padding:9px 12px;margin-bottom:7px;background:var(--bg3)">
+     <div style="font-size:var(--fs-md);font-weight:700;color:${x.col||'var(--text)'}">${x.ico||''} ${x.t}</div>${x.d?`<div style="font-size:var(--fs-xs);color:var(--text2);margin-top:3px;line-height:1.4">${x.d}</div>`:''}</div>`;
+  M.innerHTML=`<div style="background:var(--bg2);border:1px solid var(--border2);border-radius:6px;width:500px;max-width:95vw;max-height:90vh;overflow-y:auto;box-shadow:0 8px 40px rgba(0,0,0,.8)">
+    <div style="padding:14px 18px 10px;border-bottom:1px solid var(--border2);background:linear-gradient(135deg,${o.tint||'rgba(240,200,80,.12)'},transparent)">
+      <div style="font-size:var(--fs-xs);color:var(--text3);text-transform:uppercase;letter-spacing:.12em">${o.tag||'Politics'}</div>
+      <div style="font-family:'IBM Plex Sans Condensed',sans-serif;font-size:var(--fs-xl);color:var(--gold);font-weight:700">${o.title}</div>
+      ${o.sub?`<div style="font-size:var(--fs-sm);color:var(--text2);margin-top:4px;line-height:1.45">${o.sub}</div>`:''}</div>
+    <div style="padding:12px 18px">${o.body||''}${(o.opts||[]).map(opt).join('')}</div></div>`;
+  document.body.appendChild(M);
+}
+function polRenameOpen(){
+  const p=G.player, P=p?.pol; if(!P) return; const pt=P.parties[P.me];
+  polModal({ tag:'Your party', title:'✏️ Your party',
+    body:`<div style="display:grid;gap:8px;font-size:var(--fs-sm)">
+      <label>Name<input id="pol-rn" value="${mEsc(pt.n)}" maxlength="48" style="width:100%;margin-top:3px;background:var(--bg4);border:1px solid var(--border2);color:var(--text);padding:5px 7px;border-radius:3px"></label>
+      <label>Short name<input id="pol-rs" value="${mEsc(pt.s)}" maxlength="10" style="width:100%;margin-top:3px;background:var(--bg4);border:1px solid var(--border2);color:var(--text);padding:5px 7px;border-radius:3px"></label>
+      <label>Outlook<select id="pol-ri" style="width:100%;margin-top:3px;background:var(--bg4);border:1px solid var(--border2);color:var(--text);padding:5px 7px;border-radius:3px">${Object.entries(IDEO).filter(([k])=>!['reg','mil'].includes(k)||k===pt.i).map(([k,x])=>`<option value="${k}" ${k===pt.i?'selected':''}>${x.n}</option>`).join('')}</select></label>
+      <label>Colour<input id="pol-rc" type="color" value="${/^#[0-9a-f]{6}$/i.test(pt.col)?pt.col:'#3b6fd6'}" style="width:100%;height:30px;margin-top:3px;background:var(--bg4);border:1px solid var(--border2);border-radius:3px"></label>
+      <div class="pol-sub">Your outlook decides which parties will work with you and how coalition partners judge you.</div></div><div style="height:8px"></div>`,
+    opts:[{ k:'save', ico:'💾', t:'Save', col:'var(--green)' },{ k:'cancel', ico:'✖', t:'Cancel', col:'var(--text2)' }] }, { kind:'rename' });
+}
+const _polAnswerBase=polAnswer;
+polAnswer=function(k){
+  const D=G._polD;
+  if(D?.kind==='rename' && k==='save'){ const P=G.player?.pol, pt=P?.parties[P.me];
+    if(pt){ const n=(document.getElementById('pol-rn')?.value||'').trim(), s=(document.getElementById('pol-rs')?.value||'').trim(), i=document.getElementById('pol-ri')?.value, c=document.getElementById('pol-rc')?.value;
+      if(n) pt.n=n.slice(0,48); if(s) pt.s=s.slice(0,10); if(IDEO[i]) pt.i=i; if(/^#[0-9a-f]{6}$/i.test(c||'')) pt.col=c; } }
+  return _polAnswerBase(k);
+};
+// ── Hooks into existing systems ──
+const _polRGPI=renderGovPanelInline;
+renderGovPanelInline=function(){ _polRGPI.apply(this,arguments); const el=document.getElementById('lp-govern'), p=G.player; if(el && p){ try{ el.insertAdjacentHTML('afterbegin', polSectionHTML(p)); }catch(e){ console.warn('politics',e); } } };
+const _polLCH=leaderCardHTML;
+leaderCardHTML=function(c){ const h=_polLCH(c); if(!h || !c || c===G.player) return h; try{ return h+polCountryHTML(c); }catch(e){ return h; } };
+const _polDeclareWar=declareWar;
+declareWar=function(a,b,log,defensive){ try{ if(a===G.player && !defensive && a.pol && !a.pol.opp && b) polLiveBreak('nowar',`you declared war on ${b.name}`); }catch(e){} return _polDeclareWar.apply(this,arguments); };
+
+const _polLSH=leaderSheetHTML;
+leaderSheetHTML=function(c){ const h=_polLSH(c); if(!h || !c || c===G.player) return h; try{ const P=polOf(c); if(!P) return h; const g=P.parties[P.gov];
+  return h+`<div style="font-size:11px;color:var(--text3);margin-top:3px">🏛️ <span style="color:${g.col}">●</span> ${mEsc(g.n)} · ${P.seats[P.gov]}/300 · ${P.elected?`election ${polDate(P.nextEl)}`:'no elections'}</div>`; }catch(e){ return h; } };
 
 // Weekly war simulation + AI peace-seeking
 function tickWars(){ const g=tickWarsGen(); while(!g.next().done){} }
@@ -20802,7 +21782,7 @@ document.addEventListener('DOMContentLoaded', mobileSetup);
 // ═══ ANDROID APP: version stamp and self-update ═══
 // The same page runs on claude.ai and inside the Android app (window.AtlasApp). In the app it checks the
 // update server on start (and from the menu), downloads a newer game file and offers to restart into it.
-const ATLAS_BUILD = 224;
+const ATLAS_BUILD = 225;
 // ── PC / Mac app: the game's own website (GitHub Pages) installs as a desktop app from Chrome or Edge ──
 const IS_WEBAPP = /\.github\.io$/i.test(location.hostname);
 const IS_INSTALLED = (()=>{ try{ return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches; }catch(e){ return false; } })();
