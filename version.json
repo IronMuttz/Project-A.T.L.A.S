@@ -1,7 +1,7 @@
 {
-  "version": 221,
+  "version": 222,
   "file": "index.html",
   "minApp": 1,
   "apk": "https://github.com/IronMuttz/Project-A.T.L.A.S/raw/main/ATLAS.apk",
-  "notes": "v221: Countries now put the loans you give them to work. A loan goes into the borrower's development budget, and they invest it week by week according to what they need most. The army comes first if they're under threat, farms if they can't feed themselves, schools and clinics if there's unrest; otherwise it goes into factories and mines, roads, rail and power, and ports and export trade. How much reaches the projects depends on their ability: governance, stability and wealth (about 70–98%; the rest is lost to waste). The money grows their GDP, which helps them repay you. Finance shows what each borrower built with your loan, and the selected country's panel shows its plan and efficiency. Aid works the same way."
+  "notes": "v222: The map now has a zoom-out limit. On computers you can zoom out until the whole world just fills the map, and no further. On phones and tablets the world always mostly fills the screen, so it never shrinks into a thin strip. The limit adjusts when you resize the window, rotate, or open and close panels."
 }

@@ -7764,6 +7764,7 @@ function initMap(){
   G.zoomer=d3.zoom().scaleExtent([1,14]).translateExtent(mapWorldBounds())
     .on('zoom',e=>{ g.attr('transform',e.transform); isleZoom(e.transform.k); ovlFollow(e.transform); G._viewMovedAt=performance.now(); scaleBarSoon(); });
   svg.call(G.zoomer);
+  mapZoomLimits();
   mapHome(false);
 
   const cv=document.getElementById('animcvs');
@@ -7794,6 +7795,7 @@ function initMap(){
       terrainPlace();                     // terrain image follows the new projection
       // Back to the home view for the new shape (fold/unfold, rotation, panel opened or closed)
       G.zoomer.translateExtent(mapWorldBounds());
+      mapZoomLimits();
       mapHome(false);
       colorMap();
     }, 120);
@@ -8210,11 +8212,19 @@ function mapWorldBounds(){
 }
 // Home view. On a desktop the whole world. On phones, the Fold and iPads the map fills its pane
 // (a tall, narrow pane would otherwise show the world as a thin strip), centred on the player's country.
+// Furthest you can zoom out. Desktop: the whole world just fits the map pane, with no shrinking it into a speck.
+// Phones and tablets: the world still mostly fills the pane (a tall pane would otherwise show it as a thin strip).
+function mapMinK(){
+  const W=G.W||1, H=G.H||1, b=mapWorldBounds(), ww=Math.max(1,b[1][0]-b[0][0]), wh=Math.max(1,b[1][1]-b[0][1]);
+  const contain=Math.min(W/ww, H/wh), cover=Math.max(W/ww, H/wh);
+  return Math.max(1, Math.min(6, document.body.classList.contains('mob') ? Math.max(contain, cover*0.8) : contain));
+}
+function mapZoomLimits(){ if(G.zoomer) G.zoomer.scaleExtent([mapMinK(), 14]); }
 function mapHomeTransform(){
-  const W=G.W, H=G.H, b=mapWorldBounds(), ww=b[1][0]-b[0][0], wh=b[1][1]-b[0][1];
-  const k = document.body.classList.contains('mob') ? Math.max(1, Math.min(6, Math.max(H/wh, W/ww))) : 1;
+  const W=G.W, H=G.H, b=mapWorldBounds(), ww=b[1][0]-b[0][0], wh=b[1][1]-b[0][1], mob=document.body.classList.contains('mob');
+  const k = mob ? Math.max(mapMinK(), Math.min(6, Math.max(H/wh, W/ww))) : mapMinK();
   let cx=W/2, cy=H/2;
-  if(k>1.01 && G.player){ const pc=G.proj([G.player.lon, G.player.lat]); if(pc && isFinite(pc[0])){ cx=pc[0]; cy=pc[1]; } }
+  if(mob && k>1.01 && G.player){ const pc=G.proj([G.player.lon, G.player.lat]); if(pc && isFinite(pc[0])){ cx=pc[0]; cy=pc[1]; } }
   const t=d3.zoomIdentity.translate(W/2,H/2).scale(k).translate(-cx,-cy);
   try{ return G.zoomer.constrain()(t, [[0,0],[W,H]], G.zoomer.translateExtent()); }catch(e){ return t; }
 }
@@ -20600,7 +20610,7 @@ document.addEventListener('DOMContentLoaded', mobileSetup);
 // ═══ ANDROID APP: version stamp and self-update ═══
 // The same page runs on claude.ai and inside the Android app (window.AtlasApp). In the app it checks the
 // update server on start (and from the menu), downloads a newer game file and offers to restart into it.
-const ATLAS_BUILD = 221;
+const ATLAS_BUILD = 222;
 // ── PC / Mac app: the game's own website (GitHub Pages) installs as a desktop app from Chrome or Edge ──
 const IS_WEBAPP = /\.github\.io$/i.test(location.hostname);
 const IS_INSTALLED = (()=>{ try{ return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches; }catch(e){ return false; } })();
