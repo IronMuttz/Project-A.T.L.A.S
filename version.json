@@ -1,7 +1,7 @@
 {
-  "version": 222,
+  "version": 223,
   "file": "index.html",
   "minApp": 1,
   "apk": "https://github.com/IronMuttz/Project-A.T.L.A.S/raw/main/ATLAS.apk",
-  "notes": "v222: The map now has a zoom-out limit. On computers you can zoom out until the whole world just fills the map, and no further. On phones and tablets the world always mostly fills the screen, so it never shrinks into a thin strip. The limit adjusts when you resize the window, rotate, or open and close panels."
+  "notes": "BOI investments now show how many shares you hold, what they're worth, your average buy price, profit/loss and yearly dividends, plus a portfolio total. Buy and sell messages show the share count."
 }

@@ -19793,6 +19793,7 @@ function btcPreviewText(){
   return t;
 }
 function btcPreview(){ const el=document.getElementById('btc-est'); if(el) el.innerHTML=btcPreviewText(); }
+function fmtShares(n){ n=Math.max(0,n||0); return n>=1e9?(n/1e9).toFixed(2)+'B' : n>=1e6?(n/1e6).toFixed(2)+'M' : n>=1e4?(n/1e3).toFixed(1)+'K' : Math.round(n).toLocaleString(); }
 function tradeStock(id, side){
   const p=G.player; ensureInvest(p); ensureStateBank(p);
   const usd=readMoney('stk-'+id); if(!(usd>0)){ addEv('w','📈 Investment','Enter an amount, e.g. 100M or 2B.'); return; }
@@ -19800,11 +19801,12 @@ function tradeStock(id, side){
   if(side==='buy'){
     if(p.stateBank.balance<usd){ addEv('w','📈 Investment',`State Bank has ${fmtShort(p.stateBank.balance)} — deposit more first (STATE tab).`); return; }
     const sh=usd*1e9/st.price; p.stateBank.balance-=usd; h.shares+=sh; h.cost+=usd;
+    addEv('d','📈 Shares Bought',`${fmtShares(sh)} shares of ${STOCKS.find(s=>s.id===id).name} at $${st.price.toFixed(2)} for ${fmtShort(usd)}. You now hold ${fmtShares(h.shares)} shares.`);
   } else {
     const sh=Math.min(h.shares, usd*1e9/st.price); if(sh<=0) return;
     const proceeds=sh*st.price/1e9, basis=h.cost*(sh/h.shares);
     h.shares-=sh; h.cost-=basis; p.stateBank.balance+=proceeds;
-    addEv(proceeds>=basis?'d':'w','📈 Shares Sold',`${STOCKS.find(s=>s.id===id).name}: ${fmtShort(proceeds)} (${proceeds>=basis?'+':'−'}${fmtShort(Math.abs(proceeds-basis))}).`);
+    addEv(proceeds>=basis?'d':'w','📈 Shares Sold',`${fmtShares(sh)} shares of ${STOCKS.find(s=>s.id===id).name} at $${st.price.toFixed(2)}: ${fmtShort(proceeds)} (${proceeds>=basis?'+':'−'}${fmtShort(Math.abs(proceeds-basis))}).${h.shares>1?` ${fmtShares(h.shares)} shares left.`:''}`);
   }
   renderResearch();
 }
@@ -19952,8 +19954,11 @@ function renderResearch(){
     return `<div style="padding:5px 0;border-bottom:1px solid var(--border);">
       <div style="display:flex;align-items:center;gap:6px;font-size:var(--fs-sm);"><span>${s.ico}</span><span style="flex:1;color:var(--text)">${s.name} <span style="font-size:var(--fs-xs);color:var(--text3)">${s.sector}${s.div?` · div ${(s.div*100).toFixed(1)}%`:''}</span></span>
         <b style="font-family:'IBM Plex Sans Condensed',sans-serif">$${st.price.toFixed(2)}</b><span style="font-size:var(--fs-xs);color:${c30>=0?'var(--green)':'var(--red2)'};min-width:52px;text-align:right">${c30>=0?'+':''}${c30.toFixed(1)}%</span></div>
+      ${h.shares>0?`<div style="display:flex;flex-wrap:wrap;gap:2px 10px;margin-top:4px;padding:4px 7px;background:var(--bg4);border-radius:3px;font-size:var(--fs-xs);color:var(--text3);line-height:1.4">
+        <span><b style="color:var(--text)">${fmtShares(h.shares)}</b> shares</span><span>worth <b style="color:var(--text)">${fmtShort(val)}</b></span>
+        <span>avg $${(h.cost*1e9/h.shares).toFixed(2)}</span><span style="color:${pl>=0?'var(--green)':'var(--red2)'}">${pl>=0?'+':'−'}${fmtShort(Math.abs(pl))} (${pl>=0?'+':'−'}${Math.abs(h.cost>0?pl/h.cost*100:0).toFixed(1)}%)</span>${s.div?`<span>div ${fmtShort(val*s.div)}/yr</span>`:''}</div>`:''}
       <div style="display:flex;align-items:center;gap:5px;margin-top:3px;font-size:var(--fs-xs);">
-        <span style="flex:1;color:var(--text3)">${h.shares>0?`Held ${fmtShort(val)} · <span style="color:${pl>=0?'var(--green)':'var(--red2)'}">${pl>=0?'+':'−'}${fmtShort(Math.abs(pl))}</span>`:'Not held'}</span>
+        <span style="flex:1;color:var(--text3)">${h.shares>0?'':'Not held'}</span>
         ${moneyInput('stk-'+s.id,'1B',{width:'90px'})} <button class="eab primary" style="font-size:var(--fs-xs);padding:1px 6px" onclick="tradeStock('${s.id}','buy')">Buy</button>
         <button class="eab" style="font-size:var(--fs-xs);padding:1px 6px" onclick="tradeStock('${s.id}','sell')">Sell</button></div></div>`;}).join('');
   // Bonds
@@ -19985,7 +19990,9 @@ function renderResearch(){
       <div style="display:flex;gap:5px;align-items:center;font-size:var(--fs-xs);">${moneyInput('btc-amt','1B',{width:'110px',oninput:'btcPreview()'})} <button class="eab primary" style="font-size:var(--fs-xs)" onclick="tradeBTC('buy')">Buy</button><button class="eab" style="font-size:var(--fs-xs)" onclick="tradeBTC('sell')">Sell</button></div>
       <div id="btc-est" style="font-size:var(--fs-xs);color:var(--text2);margin-top:3px;line-height:1.45;">${btcPreviewText()}</div>`)}
     ${sec('🌐 Foreign Investments',`from the State Bank (balance ${fmtShort(p.stateBank.balance)}) · dividends paid into it`)}
-    ${box(stockRows)}
+    ${box((()=>{ const held=STOCKS.filter(s=>(I.stocks[s.id]?.shares||0)>0); if(!held.length) return stockRows;
+      const v=held.reduce((a,s)=>a+I.stocks[s.id].shares*M.stocks[s.id].price/1e9,0), c=held.reduce((a,s)=>a+I.stocks[s.id].cost,0), pl=v-c;
+      return `<div style="display:flex;justify-content:space-between;gap:8px;font-size:var(--fs-sm);padding:2px 0 6px;border-bottom:1px solid var(--border2)"><span style="color:var(--text3)">Portfolio · ${held.length} compan${held.length>1?'ies':'y'}</span><span><b>${fmtShort(v)}</b> <span style="color:${pl>=0?'var(--green)':'var(--red2)'}">${pl>=0?'+':'−'}${fmtShort(Math.abs(pl))}</span></span></div>`+stockRows; })())}
     ${sec('📜 Sovereign Bonds',`your rating ${p.fiscal?.rating||'—'} · market rate ${(p.fiscal?.rate||5).toFixed(1)}%`)}
     ${box(`<div style="font-size:var(--fs-sm);color:var(--text);margin-bottom:4px;">Issue your own bonds</div>
       <div style="display:flex;gap:5px;align-items:center;font-size:var(--fs-xs);">$${inp('bond-amt',5)}B
@@ -20610,7 +20617,7 @@ document.addEventListener('DOMContentLoaded', mobileSetup);
 // ═══ ANDROID APP: version stamp and self-update ═══
 // The same page runs on claude.ai and inside the Android app (window.AtlasApp). In the app it checks the
 // update server on start (and from the menu), downloads a newer game file and offers to restart into it.
-const ATLAS_BUILD = 222;
+const ATLAS_BUILD = 223;
 // ── PC / Mac app: the game's own website (GitHub Pages) installs as a desktop app from Chrome or Edge ──
 const IS_WEBAPP = /\.github\.io$/i.test(location.hostname);
 const IS_INSTALLED = (()=>{ try{ return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches; }catch(e){ return false; } })();
