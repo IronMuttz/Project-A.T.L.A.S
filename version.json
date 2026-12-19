@@ -1,7 +1,7 @@
 {
-  "version": 223,
+  "version": 224,
   "file": "index.html",
   "minApp": 1,
   "apk": "https://github.com/IronMuttz/Project-A.T.L.A.S/raw/main/ATLAS.apk",
-  "notes": "BOI investments now show how many shares you hold, what they're worth, your average buy price, profit/loss and yearly dividends, plus a portfolio total. Buy and sell messages show the share count."
+  "notes": "Corporate control: every BOI company now has its real number of shares, and you see your % ownership (major shareholder at 5%, board seat at 25%, control at 50%). Big buys pay a takeover premium and push the price up; the company's home country can block a bid for control if relations are below 60. With 50% you run the board: Aramco/Exxon cut or flood oil output (world oil price), Nvidia raises or cuts GPU prices or supplies your country first, Boeing sets aircraft prices, Lockheed/Raytheon prioritise your forces or embargo your enemies, SpaceX gives you Starlink, Pfizer/J&J set drug prices. Controlling owners can also order a special dividend."
 }

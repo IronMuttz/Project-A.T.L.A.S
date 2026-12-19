@@ -9362,7 +9362,7 @@ function milLines(p){ return Math.max(0, p.mil_fac||0); }
 // up to the 300% cap (a quarter of the base time). Carrier: 1 year → 6 months at 20 factories → 3 months at 30.
 const MIL_EFF_PER_FAC = 0.05, MIL_EFF_PER_FAC_HI = 0.20, MIL_EFF_MAX = 3, MIL_EFF_FULL_AT = 30;
 function milEfficiency(p){ const f=p.mil_fac||0; return Math.min(MIL_EFF_MAX, Math.min(f,20)*MIL_EFF_PER_FAC + Math.max(0,f-20)*MIL_EFF_PER_FAC_HI); }
-function milLineSpeed(p){ return 1 + milEfficiency(p); }
+function milLineSpeed(p){ return 1 + milEfficiency(p) + (p===G.player ? corpMilSpeed() : 0); }
 function milOrderRate(p, active){ return milLines(p) && active ? milLineSpeed(p) : 0; }
 // Every ordered batch builds at the same time (no waiting for a free line): if one batch takes 8 days, so does the next.
 // Factory count sets the speed of every batch (see milEfficiency).
@@ -9865,7 +9865,7 @@ function updateMarketPrices(){
     m.demand = (NR_DAILY[k]||10000) * 50 * warBoost * worldDemandGrowth();
     const ratio = m.supply / Math.max(1, m.demand);
     const t = getMarketTier(ratio);
-    m.price = (NR_BASE_PRICE[k] || COMMODITY_BASE[k] || 1) * t.mult;
+    m.price = (NR_BASE_PRICE[k] || COMMODITY_BASE[k] || 1) * t.mult * (k==='crude_oil' ? corpOilMult() : 1);   // a company you control can move oil
     m.tier  = t.label;
     m.ratio = Math.round(ratio*100)/100;
   });
@@ -9892,7 +9892,7 @@ function updateGoodsMarket(){
     const demand = CLIST.reduce((s,ct)=>s+localGoodsDemand(ct,k),0);   // annexed people still live and shop
     const ratio = globalSupply / Math.max(1, demand);
     const t = getMarketTier(ratio);
-    G.goodsMarket[k] = { mult: t.mult, ratio: Math.round(ratio*100)/100, supply: Math.round(globalSupply), demand: Math.round(demand*100)/100, label: t.label };
+    G.goodsMarket[k] = { mult: t.mult*corpGoodsMult(k), ratio: Math.round(ratio*100)/100, supply: Math.round(globalSupply), demand: Math.round(demand*100)/100, label: t.label };
   });
 }
 // AI investors read the market: only build where world supply is short of demand (never into a glut)
@@ -10384,7 +10384,7 @@ function* processDayTickGen(){
   // New approval: Happiness × 0.6 + EventModifier + tax approval impact, clamped 0–100
   const taxFxAppr = getTaxEffects(p);
   const newAppr = (p.happiness * 0.6) + (p.eventModifier || 0) + taxFxAppr.approvalMod
-               + (p.fiscal?.apprBase || 0) + psApprovalMod(p) + housingStats(p).appr;
+               + (p.fiscal?.apprBase || 0) + psApprovalMod(p) + housingStats(p).appr + corpApprMod();
   p.appr = Math.max(0, Math.min(100, newAppr));
   p.stability = Math.max(3, Math.min(100, p.stability + (p.appr > 50 ? 0.02 : -0.06)));
   calcMilStrength(p);
@@ -10615,7 +10615,7 @@ function aiDay(c){
   // - While at peace: 0.2%/day regen (takes months to fully rebuild)
   // - If under war exhaustion penalty from a specific attacker, cap units at that penalty level
   const atWar = c.wars.size > 0;
-  const regenRate = atWar ? 0.0005 : 0.002;
+  const regenRate = (atWar ? 0.0005 : 0.002) * (G.player && c.wars.has(G.player.id) ? corpEmbargoMult() : 1);   // arms embargo by companies you control
   const popM = c.pop;
   // Compute a hard ceiling based on population and GDP (prevents unlimited stacking)
   const popBasedTroops = Math.round(popM * 1000 * 0.004); // 0.4% of population
@@ -11426,8 +11426,9 @@ function econGrowth(c){
   if(isP && c.fiscal){ const bal = fiscalBalancePct(c);    // % of GDP; negative = deficit
     parts.budget = Math.max(-0.01, Math.min(0.008, -bal*0.0012)); } else parts.budget = 0;
   parts.bloc = (typeof COALITIONS!=='undefined' && G.coalitions) ? blocGrowth(c) : 0;
-  parts.trade = (c.tradeDev||0)*0.03;                      // ports & export terminals built with development money (up to +0.6%/yr)
-  let g = parts.base + parts.industry + parts.investment + parts.debt + parts.budget + parts.bloc + parts.trade;
+  parts.trade = (c.tradeDev||0)*0.03;
+  parts.corp = isP ? corpGrowth() : 0;                        // companies you control (GPUs first, Starlink)                      // ports & export terminals built with development money (up to +0.6%/yr)
+  let g = parts.base + parts.industry + parts.investment + parts.debt + parts.budget + parts.bloc + parts.trade + parts.corp;
   if(isP){ const pm=getMultipliers(c); if(g>0) g *= pm.gdpGrowth||1; }
   if(c.wars?.size) { parts.war = -Math.abs(g)*0.4; g += parts.war; }
   if(isSanctioned(c)){ parts.sanctions = -(totalSanctioned(c) ? TOTAL_SANCTION.gdpDragPerYr : SANCTION.gdpDragPerYr); g += parts.sanctions; }
@@ -11452,7 +11453,7 @@ function borderPoint(a,b){
 // GDP growth (annual %), shown as an arrow next to GDP
 function growthBreakdown(c){
   const P=c._growthParts; if(!P) return '';
-  const L={base:'trend',industry:'factories',investment:'public investment',debt:'debt drag',budget:'budget',bloc:'trade bloc',war:'war',sanctions:'sanctions'};
+  const L={base:'trend',industry:'factories',investment:'public investment',debt:'debt drag',budget:'budget',bloc:'trade bloc',trade:'trade ports',corp:'companies you control',war:'war',sanctions:'sanctions'};
   return ' — '+Object.entries(P).filter(([,v])=>Math.abs(v)>=0.0005).map(([k,v])=>`${L[k]} ${v>0?'+':''}${(v*100).toFixed(1)}%`).join(', ')+(c===G.player?' (× ministers)':'');
 }
 function gdpGrowthPctYr(c){ return (c.gdpGrowthRate||0)*365*100; }
@@ -19686,7 +19687,7 @@ function tickInvestments(p){
   });
   // Stock dividends accrue to the State Bank
   ensureStateBank(p);
-  STOCKS.forEach(s=>{ const h=I.stocks[s.id]; if(h?.shares>0) p.stateBank.balance += h.shares*G.markets.stocks[s.id].price*s.div/365/1e9; });
+  STOCKS.forEach(s=>{ const h=I.stocks[s.id]; if(h?.shares>0) p.stateBank.balance += h.shares*G.markets.stocks[s.id].price*s.div*corpDivMult(s.id)/365/1e9; });
   // Bonds you issued mature: repay principal
   I.bondsIssued=I.bondsIssued.filter(b=>{
     if(G.totalDays < b.maturity) return true;
@@ -19794,22 +19795,217 @@ function btcPreviewText(){
 }
 function btcPreview(){ const el=document.getElementById('btc-est'); if(el) el.innerHTML=btcPreviewText(); }
 function fmtShares(n){ n=Math.max(0,n||0); return n>=1e9?(n/1e9).toFixed(2)+'B' : n>=1e6?(n/1e6).toFixed(2)+'M' : n>=1e4?(n/1e3).toFixed(1)+'K' : Math.round(n).toLocaleString(); }
+// ═══ CORPORATE CONTROL — every listed company has a real share count. Your % stake is shown; big orders pay a
+// takeover premium and move the price; at 50% you control the board and can steer world prices. ═══
+const STOCK_OUT  = { ARAMCO:200e9, XOM:4.7e9, LMT:0.36e9, RTX:0.37e9, BA:0.73e9, SPACEX:0.15e9, NVDA:0.57e9, PFE:8.0e9, JNJ:2.75e9 };
+const STOCK_HOME = { ARAMCO:'SAU', XOM:'USA', LMT:'USA', RTX:'USA', BA:'USA', SPACEX:'USA', NVDA:'USA', PFE:'USA', JNJ:'USA' };
+const STOCK_IMPACT = 0.6;          // buying x% of a company costs on average +0.6·x% over the quote and lifts the price 1.2·x%
+const CORP_CTRL = 0.5, CORP_BOARD = 0.25, CORP_HOME_REL = 60, CORP_POL_CD = 30, CORP_SPECIAL_CD = 365;
+const CORP_NORMAL = { k:'normal', ico:'⚖️', n:'Business as usual', d:'The company is run for profit. No effect on world prices.' };
+const CORP_POL = {
+  ARAMCO:[ CORP_NORMAL,
+    { k:'cut',   ico:'🛢️', n:'Cut output',        d:'World oil price +25%. Oil exporters earn more, importers pay more. Dividends +20%. Big oil importers resent it.', oil:1.25, div:1.2 },
+    { k:'flood', ico:'🌊', n:'Flood the market',  d:'World oil price −20%. Cheap fuel for importers; rival oil exporters lose income and resent it. Dividends −30%.', oil:0.8, div:0.7 } ],
+  XOM:[ CORP_NORMAL,
+    { k:'cut',   ico:'🛢️', n:'Cut output',        d:'World oil price +10%. Dividends +15%.', oil:1.10, div:1.15 },
+    { k:'flood', ico:'🌊', n:'Pump flat out',     d:'World oil price −8%. Dividends −20%.', oil:0.92, div:0.8 } ],
+  NVDA:[ CORP_NORMAL,
+    { k:'raise', ico:'📈', n:'Raise GPU prices',  d:'World tech goods price +15%: your tech exports earn more, tech imports cost more. Dividends +30%.', goods:{tech:1.15}, div:1.3 },
+    { k:'cut',   ico:'📉', n:'Cut GPU prices',    d:'World tech goods price −12%: cheaper chips for everyone. Dividends −20%.', goods:{tech:0.88}, div:0.8 },
+    { k:'home',  ico:'🏠', n:'Your country first',d:'Priority GPU supply for your AI labs and industry: +0.4%/yr GDP growth for you. Dividends −10%.', growth:0.004, div:0.9 } ],
+  BA:[ CORP_NORMAL,
+    { k:'raise', ico:'📈', n:'Raise aircraft prices', d:'World aviation goods price +15%. Dividends +25%.', goods:{aviation:1.15}, div:1.25 },
+    { k:'cut',   ico:'📉', n:'Cut aircraft prices',   d:'World aviation goods price −12%. Dividends −20%.', goods:{aviation:0.88}, div:0.8 } ],
+  LMT:[ CORP_NORMAL,
+    { k:'home',    ico:'🏭', n:'Your forces first',    d:'Your military production lines build 20% faster. Dividends −10%.', mil:0.20, div:0.9 },
+    { k:'embargo', ico:'⛔', n:'Embargo your enemies', d:'Countries at war with you rebuild their forces at half speed. Dividends −15%.', embargo:0.5, div:0.85 } ],
+  RTX:[ CORP_NORMAL,
+    { k:'home',    ico:'🏭', n:'Your forces first',    d:'Your military production lines build 15% faster. Dividends −10%.', mil:0.15, div:0.9 },
+    { k:'embargo', ico:'⛔', n:'Embargo your enemies', d:'Countries at war with you rebuild their forces 35% slower. Dividends −15%.', embargo:0.65, div:0.85 } ],
+  SPACEX:[ CORP_NORMAL,
+    { k:'starlink', ico:'🛰️', n:'Starlink for your country', d:'Fast internet everywhere at home: +0.25%/yr GDP growth.', growth:0.0025, div:1 },
+    { k:'defence',  ico:'🛡️', n:'Defence contracts',         d:'Satellite support for your forces: production lines +10% faster.', mil:0.10, div:1 } ],
+  PFE:[ CORP_NORMAL,
+    { k:'cheap', ico:'💊', n:'Cheap medicines at home', d:'Approval +2. Dividends −40%.', appr:2, div:0.6 },
+    { k:'raise', ico:'📈', n:'Raise drug prices',       d:'World pharma goods price +15%. Approval −1. Dividends +30%.', goods:{pharma:1.15}, appr:-1, div:1.3 } ],
+  JNJ:[ CORP_NORMAL,
+    { k:'cheap', ico:'💊', n:'Cheap medicines at home', d:'Approval +1.5. Dividends −40%.', appr:1.5, div:0.6 },
+    { k:'raise', ico:'📈', n:'Raise drug prices',       d:'World pharma goods price +10%. Approval −1. Dividends +25%.', goods:{pharma:1.10}, appr:-1, div:1.25 } ],
+};
+function stockDef(id){ return STOCKS.find(s=>s.id===id); }
+function stockOut(s){ return (STOCK_OUT[s.id]||1e9) * (G.markets?.stocks?.[s.id]?.split || 1); }
+function stockStake(p, id){ const s=stockDef(id), h=p?.invest?.stocks?.[id]; return s && h?.shares>0 ? Math.min(1, h.shares/stockOut(s)) : 0; }
+function corpTier(f){ return f>=CORP_CTRL ? ['👑','Controlling stake','var(--gold)'] : f>=CORP_BOARD ? ['🪑','Board seat','var(--teal)'] : f>=0.05 ? ['📊','Major shareholder','var(--text)'] : ['','Investor','var(--text3)']; }
+function fmtPct(f){ const v=f*100; return v>=10 ? v.toFixed(1)+'%' : v>=0.1 ? v.toFixed(2)+'%' : v>0 ? v.toFixed(3)+'%' : '0%'; }
+// Active board policies of companies you control (cached per day; bumped on every trade or decision)
+function corpActive(){
+  const p=G.player; if(!p?.invest?.stocks) return [];
+  const C=G._corpC; if(C && C.d===G.totalDays && C.v===(G._corpV||0)) return C.a;
+  const a=STOCKS.map(s=>corpPolicy(s.id)).filter(Boolean);
+  G._corpC={ d:G.totalDays, v:G._corpV||0, a }; return a;
+}
+function corpPolicy(id){
+  const p=G.player; if(!p || stockStake(p,id)<CORP_CTRL) return null;
+  const k=p.invest?.corp?.[id]?.pol; if(!k || k==='normal') return null;
+  return (CORP_POL[id]||[]).find(x=>x.k===k) || null;
+}
+function corpOilMult(){ return corpActive().reduce((m,x)=>m*(x.oil||1),1); }
+function corpGoodsMult(k){ return corpActive().reduce((m,x)=>m*(x.goods?.[k]||1),1); }
+function corpMilSpeed(){ return corpActive().reduce((s,x)=>s+(x.mil||0),0); }
+function corpEmbargoMult(){ return corpActive().reduce((m,x)=>m*(x.embargo||1),1); }
+function corpGrowth(){ return corpActive().reduce((s,x)=>s+(x.growth||0),0); }
+function corpApprMod(){ return corpActive().reduce((s,x)=>s+(x.appr||0),0); }
+function corpDivMult(id){ return corpPolicy(id)?.div ?? 1; }
+function corpRefreshMarkets(){ G._corpV=(G._corpV||0)+1; try{ updateMarketPrices(); updateGoodsMarket(); }catch(e){} }
+
+// Cost of buying sh shares (in $B) including the takeover premium, and how many shares a budget buys
+function stockCostFor(s, sh){ const st=G.markets.stocks[s.id]; return sh*st.price*(1+STOCK_IMPACT*sh/stockOut(s))/1e9; }
+function stockSharesFor(s, usdB){
+  const st=G.markets.stocks[s.id], P=st.price, a=STOCK_IMPACT*P/stockOut(s), usd=usdB*1e9;
+  return a>0 ? (-P+Math.sqrt(P*P+4*a*usd))/(2*a) : usd/P;
+}
+function corpHome(s){ const H=CLIST.find(c=>c.abbr===STOCK_HOME[s.id]); const p=G.player; return H && H!==p && H.annexedBy!==p?.abbr ? H : null; }
+// Core purchase: returns the shares actually bought
+function stockBuyShares(p, s, sh){
+  ensureInvest(p); ensureStateBank(p);
+  const st=G.markets.stocks[s.id], out=stockOut(s), h=p.invest.stocks[s.id]||(p.invest.stocks[s.id]={shares:0,cost:0});
+  sh=Math.min(sh, Math.max(0, out-h.shares));
+  if(sh<1){ addEv('w','📈 Investment',`You already own every share of ${s.name}.`); return 0; }
+  const f0=h.shares/out;
+  // The home country can block a bid for control
+  const H=corpHome(s);
+  if(H && f0<CORP_CTRL && (h.shares+sh)/out>=CORP_CTRL && (H.rels[p.id]??50)<CORP_HOME_REL){
+    const capSh=Math.floor(out*(CORP_CTRL-0.001)-h.shares);
+    addEv('w','⛔ Takeover Blocked',`${H.flag}${H.name} will not let you take control of ${s.name}: relations ${Math.round(H.rels[p.id]??50)}/100, it needs ${CORP_HOME_REL}+. ${capSh>0?`You can still buy up to just under 50%.`:''}`);
+    if(capSh<=0) return 0;
+    sh=capSh;
+  }
+  const cost=stockCostFor(s, sh);
+  if(p.stateBank.balance<cost){ addEv('w','📈 Investment',`That costs ${fmtShort(cost)} with the takeover premium; the State Bank has ${fmtShort(p.stateBank.balance)}. Deposit more first (STATE tab).`); return 0; }
+  const avg=cost*1e9/sh;
+  p.stateBank.balance-=cost; h.shares+=sh; h.cost+=cost;
+  st.price*=1+2*STOCK_IMPACT*sh/out;                          // a big order lifts the quote; it drifts back over the following weeks
+  const f1=h.shares/out;
+  addEv('d','📈 Shares Bought',`${fmtShares(sh)} shares of ${s.name} at an average $${avg.toFixed(2)} (${fmtShort(cost)}). You now own ${fmtShares(h.shares)} shares, ${fmtPct(f1)} of the company.`);
+  corpCrossings(p, s, f0, f1);
+  G._corpV=(G._corpV||0)+1;
+  return sh;
+}
+function corpCrossings(p, s, f0, f1){
+  const H=corpHome(s);
+  if(f0<CORP_BOARD && f1>=CORP_BOARD){
+    addEv('d','🪑 Board Seat',`With ${fmtPct(f1)} of ${s.name} you now sit on its board. At 50% you control it.`);
+    if(H){ relShift(H,p,-3); addEv('w',`${H.flag} ${H.name} Uneasy`,`${H.name} is watching your growing stake in ${s.name} (−3 relations).`); }
+  }
+  if(f0<CORP_CTRL && f1>=CORP_CTRL){
+    addEv('d','👑 Controlling Stake',`You control ${s.name} (${fmtPct(f1)}). Board decisions are open in the BOI tab.`);
+    addWorldEv('w','👑 Takeover',`${p.flag}${p.name} takes control of ${s.ico} ${s.name}.`, p.flag, s.ico);
+    if(H){ relShift(H,p,-6); }
+  }
+  if(f0>=CORP_CTRL && f1<CORP_CTRL){
+    const had=p.invest.corp?.[s.id]?.pol;
+    if(p.invest.corp?.[s.id]) p.invest.corp[s.id].pol='normal';
+    addEv('w','👑 Control Lost',`Below 50% of ${s.name}: you no longer control its board${had&&had!=='normal'?' and its policy is back to business as usual':''}.`);
+    corpRefreshMarkets();
+  }
+}
 function tradeStock(id, side){
   const p=G.player; ensureInvest(p); ensureStateBank(p);
+  const s=stockDef(id); if(!s) return;
   const usd=readMoney('stk-'+id); if(!(usd>0)){ addEv('w','📈 Investment','Enter an amount, e.g. 100M or 2B.'); return; }
-  const st=G.markets.stocks[id], h=p.invest.stocks[id]||(p.invest.stocks[id]={shares:0,cost:0});
+  const st=G.markets.stocks[id], out=stockOut(s), h=p.invest.stocks[id]||(p.invest.stocks[id]={shares:0,cost:0});
   if(side==='buy'){
     if(p.stateBank.balance<usd){ addEv('w','📈 Investment',`State Bank has ${fmtShort(p.stateBank.balance)} — deposit more first (STATE tab).`); return; }
-    const sh=usd*1e9/st.price; p.stateBank.balance-=usd; h.shares+=sh; h.cost+=usd;
-    addEv('d','📈 Shares Bought',`${fmtShares(sh)} shares of ${STOCKS.find(s=>s.id===id).name} at $${st.price.toFixed(2)} for ${fmtShort(usd)}. You now hold ${fmtShares(h.shares)} shares.`);
+    stockBuyShares(p, s, stockSharesFor(s, usd));
   } else {
     const sh=Math.min(h.shares, usd*1e9/st.price); if(sh<=0) return;
-    const proceeds=sh*st.price/1e9, basis=h.cost*(sh/h.shares);
+    const f0=h.shares/out, proceeds=sh*st.price*Math.max(0.3,1-STOCK_IMPACT*sh/out)/1e9, basis=h.cost*(sh/h.shares);
     h.shares-=sh; h.cost-=basis; p.stateBank.balance+=proceeds;
-    addEv(proceeds>=basis?'d':'w','📈 Shares Sold',`${fmtShares(sh)} shares of ${STOCKS.find(s=>s.id===id).name} at $${st.price.toFixed(2)}: ${fmtShort(proceeds)} (${proceeds>=basis?'+':'−'}${fmtShort(Math.abs(proceeds-basis))}).${h.shares>1?` ${fmtShares(h.shares)} shares left.`:''}`);
+    st.price=Math.max(0.5, st.price*Math.max(0.4,1-2*STOCK_IMPACT*sh/out));
+    if(h.shares<1){ h.shares=0; h.cost=0; }
+    addEv(proceeds>=basis?'d':'w','📈 Shares Sold',`${fmtShares(sh)} shares of ${s.name}: ${fmtShort(proceeds)} (${proceeds>=basis?'+':'−'}${fmtShort(Math.abs(proceeds-basis))}).${h.shares>1?` ${fmtShares(h.shares)} shares left (${fmtPct(h.shares/out)}).`:''}`);
+    corpCrossings(p, s, f0, h.shares/out);
+    G._corpV=(G._corpV||0)+1;
   }
   renderResearch();
 }
+// Buy up to a target stake (e.g. 0.5 for control)
+function tradeStockTo(id, frac){
+  const p=G.player, s=stockDef(id); if(!p||!s) return; ensureInvest(p); ensureStateBank(p);
+  const h=p.invest.stocks[id]||{shares:0}, need=Math.ceil(stockOut(s)*frac+1-(h.shares||0));
+  if(need<=0){ addEv('i','📈 Investment',`You already hold ${fmtPct(stockStake(p,id))} of ${s.name}.`); return; }
+  const cost=stockCostFor(s, need);
+  hudConfirm(`👑 Take control of ${s.name}?`,
+    `Buy ${fmtShares(need)} more shares for about <b>${fmtShort(cost)}</b> including the takeover premium (the price rises as you buy). The State Bank has ${fmtShort(p.stateBank.balance)}.`,
+    'Buy', ()=>{ stockBuyShares(p, s, need); renderResearch(); });
+}
+function corpSetPolicy(id, k){
+  const p=G.player, s=stockDef(id); if(!p||!s) return; ensureInvest(p);
+  if(stockStake(p,id)<CORP_CTRL){ addEv('w','👑 Board','You need 50% of the company to set its policy.'); return; }
+  const C=(p.invest.corp=p.invest.corp||{}), cur=C[id]=C[id]||{ pol:'normal', at:-999, div:-999 };
+  if(cur.pol===k) return;
+  if(G.totalDays-cur.at<CORP_POL_CD){ addEv('w','👑 Board',`The board changed course ${G.totalDays-cur.at} days ago. It can change again in ${CORP_POL_CD-(G.totalDays-cur.at)} days.`); return; }
+  const o=(CORP_POL[id]||[]).find(x=>x.k===k); if(!o) return;
+  cur.pol=k; cur.at=G.totalDays;
+  corpRefreshMarkets();
+  addEv('d',`${o.ico} ${s.name}: ${o.n}`, o.d);
+  if(k!=='normal') addWorldEv('i',`${s.ico} ${s.name}`,`On the orders of its new owner ${p.flag}${p.name}, ${s.name} will ${o.n.charAt(0).toLowerCase()+o.n.slice(1)}.`, p.flag, s.ico);
+  // Oil moves make enemies
+  if(o.oil){
+    const exp=c=>(c.nrDep?.crude_oil||0)>=6 || (c.nr_fac?.crude_oil||0)>=8;
+    const hit = o.oil<1 ? CLIST.filter(c=>c!==p && !c.annexedBy && exp(c))
+                        : CLIST.filter(c=>c!==p && !c.annexedBy && !exp(c)).sort((a,b)=>b.gdp-a.gdp).slice(0,12);
+    hit.forEach(c=>relShift(c,p,-3));
+    if(hit.length) addEv('w','🛢️ Oil Politics',`${o.oil<1?'Oil exporters':'Big oil importers'} resent it: ${hit.slice(0,5).map(c=>c.name).join(', ')}${hit.length>5?` and ${hit.length-5} more`:''} (−3 relations each).`);
+  }
+  renderResearch();
+}
+function corpSpecialDividend(id){
+  const p=G.player, s=stockDef(id); if(!p||!s) return; ensureInvest(p); ensureStateBank(p);
+  if(stockStake(p,id)<CORP_CTRL){ addEv('w','👑 Board','You need 50% of the company to order a special dividend.'); return; }
+  const C=(p.invest.corp=p.invest.corp||{}), cur=C[id]=C[id]||{ pol:'normal', at:-999, div:-999 };
+  if(G.totalDays-cur.div<CORP_SPECIAL_CD){ addEv('w','💰 Special Dividend',`${s.name} paid one ${G.totalDays-cur.div} days ago. Next one in ${CORP_SPECIAL_CD-(G.totalDays-cur.div)} days.`); return; }
+  const st=G.markets.stocks[id], cap=stockOut(s)*st.price/1e9, pay=cap*0.04, mine=pay*stockStake(p,id);
+  p.stateBank.balance+=mine; st.price*=0.96; cur.div=G.totalDays; G._corpV=(G._corpV||0)+1;
+  addEv('d','💰 Special Dividend',`${s.name} pays out ${fmtShort(pay)} (4% of its value). Your share: ${fmtShort(mine)} into the State Bank. The share price drops 4%.`);
+  renderResearch();
+}
+// One company row in the BOI tab
+function stockRowHTML(p, s){
+  const I=p.invest, M=G.markets, st=M.stocks[s.id], h=I.stocks[s.id]||{shares:0,cost:0}, val=h.shares*st.price/1e9, pl=val-h.cost;
+  const c30=(st.price/(st.hist[Math.max(0,st.hist.length-31)]||st.price)-1)*100;
+  const out=stockOut(s), cap=out*st.price/1e9, f=Math.min(1,h.shares/out), T=corpTier(f), cur=I.corp?.[s.id]?.pol||'normal';
+  const need=Math.max(0, Math.ceil(out*CORP_CTRL+1-h.shares)), cost50=need>0?stockCostFor(s,need):0, H=corpHome(s);
+  const bar=`<div style="position:relative;height:5px;background:var(--bg3);border-radius:3px;margin-top:4px;overflow:hidden">
+      <div style="height:100%;width:${Math.max(f>0?1.5:0,f*100)}%;background:${f>=CORP_CTRL?'var(--gold)':f>=CORP_BOARD?'var(--teal)':'#2f9fd6'};border-radius:3px"></div>
+      <div style="position:absolute;top:0;bottom:0;left:25%;width:1px;background:var(--border2)"></div><div style="position:absolute;top:0;bottom:0;left:50%;width:2px;background:rgba(240,200,80,.7)"></div></div>`;
+  const pols=CORP_POL[s.id]||[CORP_NORMAL], curPol=pols.find(o=>o.k===cur)||CORP_NORMAL;
+  return `<div style="padding:6px 0;border-bottom:1px solid var(--border);">
+    <div style="display:flex;align-items:center;gap:6px;font-size:var(--fs-sm);"><span>${s.ico}</span><span style="flex:1;color:var(--text)">${s.name} <span style="font-size:var(--fs-xs);color:var(--text3)">${s.sector}${s.div?` · div ${(s.div*100).toFixed(1)}%`:''}</span></span>
+      <b style="font-family:'IBM Plex Sans Condensed',sans-serif">$${st.price.toFixed(2)}</b><span style="font-size:var(--fs-xs);color:${c30>=0?'var(--green)':'var(--red2)'};min-width:52px;text-align:right">${c30>=0?'+':''}${c30.toFixed(1)}%</span></div>
+    <div style="font-size:var(--fs-xs);color:var(--text3);margin-top:1px">${fmtShares(out)} shares in issue · worth ${fmtShort(cap)}</div>
+    ${h.shares>0?`<div style="margin-top:4px;padding:5px 7px;background:var(--bg4);border-radius:3px;font-size:var(--fs-xs);color:var(--text3);line-height:1.4">
+      <div style="display:flex;flex-wrap:wrap;gap:2px 10px">
+        <span><b style="color:var(--text)">${fmtShares(h.shares)}</b> of ${fmtShares(out)} shares</span>
+        <span style="color:${T[2]}"><b>${fmtPct(f)}</b> ${T[0]} ${T[1]}</span>
+        <span>worth <b style="color:var(--text)">${fmtShort(val)}</b></span><span>avg $${(h.cost*1e9/h.shares).toFixed(2)}</span>
+        <span style="color:${pl>=0?'var(--green)':'var(--red2)'}">${pl>=0?'+':'−'}${fmtShort(Math.abs(pl))} (${pl>=0?'+':'−'}${Math.abs(h.cost>0?pl/h.cost*100:0).toFixed(1)}%)</span>${s.div?`<span>div ${fmtShort(val*s.div*corpDivMult(s.id))}/yr</span>`:''}</div>
+      ${bar}<div style="position:relative;height:12px;font-size:10px;color:var(--text3);margin-top:1px"><span style="position:absolute;left:25%;transform:translateX(-50%)">25% board</span><span style="position:absolute;left:50%;transform:translateX(-50%);color:var(--gold)">50% control</span><span style="position:absolute;right:0">100%</span></div></div>`:''}
+    ${f>=CORP_CTRL?`<div style="margin-top:5px;padding:6px 7px;border:1px solid rgba(240,200,80,.35);border-radius:4px;background:rgba(240,200,80,.06)">
+      <div style="font-size:var(--fs-xs);color:var(--gold);font-weight:700;margin-bottom:4px">👑 Board decisions</div>
+      <div style="display:flex;flex-wrap:wrap;gap:4px">${pols.map(o=>`<button class="eab ${cur===o.k?'primary':''}" style="font-size:var(--fs-xs);padding:2px 7px" onclick="corpSetPolicy('${s.id}','${o.k}')">${o.ico} ${o.n}</button>`).join('')}
+        <button class="eab" style="font-size:var(--fs-xs);padding:2px 7px" onclick="corpSpecialDividend('${s.id}')">💰 Special dividend</button></div>
+      <div style="font-size:var(--fs-xs);color:var(--text2);margin-top:4px;line-height:1.4">${mEsc(curPol.d)}</div></div>`:''}
+    <div style="display:flex;align-items:center;gap:5px;margin-top:4px;font-size:var(--fs-xs);">
+      <span style="flex:1;color:var(--text3)">${h.shares>0?'':'Not held'}</span>
+      ${moneyInput('stk-'+s.id,'1B',{width:'90px'})} <button class="eab primary" style="font-size:var(--fs-xs);padding:1px 6px" onclick="tradeStock('${s.id}','buy')">Buy</button>
+      <button class="eab" style="font-size:var(--fs-xs);padding:1px 6px" onclick="tradeStock('${s.id}','sell')">Sell</button></div>
+    ${f<CORP_CTRL?`<div style="display:flex;align-items:center;gap:6px;margin-top:3px;font-size:var(--fs-xs);color:var(--text3)">
+      <span style="flex:1">👑 Control (50%): ${fmtShares(need)} more shares ≈ <b style="color:var(--text2)">${fmtShort(cost50)}</b>${H?` · ${H.flag} needs relations ${CORP_HOME_REL}+ (now ${Math.round(H.rels[p.id]??50)})`:''}</span>
+      <button class="eab" style="font-size:var(--fs-xs);padding:1px 6px" onclick="tradeStockTo('${s.id}',${CORP_CTRL})">Buy to 50%</button></div>`:''}
+  </div>`;
+}
+
 
 // ═══ CURRENCY & BOND MARKET — buyback prices move with yields and the exchange rate ═══
 // Currency index (1.00 = 2010): stronger with healthy reserves and trade surpluses, weaker with
@@ -19949,18 +20145,7 @@ function renderResearch(){
   // Bitcoin
   const b=M.btc; btcFix(b); const btcVal=I.btc*Math.min(b.price,b.fair)/1e9, btcPL=btcVal-I.btcCost, chg=(b.price/(b.hist[Math.max(0,b.hist.length-31)]||b.price)-1)*100;
   // Stocks
-  const stockRows=STOCKS.map(s=>{ const st=M.stocks[s.id], h=I.stocks[s.id]||{shares:0,cost:0}, val=h.shares*st.price/1e9, pl=val-h.cost;
-    const c30=(st.price/(st.hist[Math.max(0,st.hist.length-31)]||st.price)-1)*100;
-    return `<div style="padding:5px 0;border-bottom:1px solid var(--border);">
-      <div style="display:flex;align-items:center;gap:6px;font-size:var(--fs-sm);"><span>${s.ico}</span><span style="flex:1;color:var(--text)">${s.name} <span style="font-size:var(--fs-xs);color:var(--text3)">${s.sector}${s.div?` · div ${(s.div*100).toFixed(1)}%`:''}</span></span>
-        <b style="font-family:'IBM Plex Sans Condensed',sans-serif">$${st.price.toFixed(2)}</b><span style="font-size:var(--fs-xs);color:${c30>=0?'var(--green)':'var(--red2)'};min-width:52px;text-align:right">${c30>=0?'+':''}${c30.toFixed(1)}%</span></div>
-      ${h.shares>0?`<div style="display:flex;flex-wrap:wrap;gap:2px 10px;margin-top:4px;padding:4px 7px;background:var(--bg4);border-radius:3px;font-size:var(--fs-xs);color:var(--text3);line-height:1.4">
-        <span><b style="color:var(--text)">${fmtShares(h.shares)}</b> shares</span><span>worth <b style="color:var(--text)">${fmtShort(val)}</b></span>
-        <span>avg $${(h.cost*1e9/h.shares).toFixed(2)}</span><span style="color:${pl>=0?'var(--green)':'var(--red2)'}">${pl>=0?'+':'−'}${fmtShort(Math.abs(pl))} (${pl>=0?'+':'−'}${Math.abs(h.cost>0?pl/h.cost*100:0).toFixed(1)}%)</span>${s.div?`<span>div ${fmtShort(val*s.div)}/yr</span>`:''}</div>`:''}
-      <div style="display:flex;align-items:center;gap:5px;margin-top:3px;font-size:var(--fs-xs);">
-        <span style="flex:1;color:var(--text3)">${h.shares>0?'':'Not held'}</span>
-        ${moneyInput('stk-'+s.id,'1B',{width:'90px'})} <button class="eab primary" style="font-size:var(--fs-xs);padding:1px 6px" onclick="tradeStock('${s.id}','buy')">Buy</button>
-        <button class="eab" style="font-size:var(--fs-xs);padding:1px 6px" onclick="tradeStock('${s.id}','sell')">Sell</button></div></div>`;}).join('');
+  const stockRows=STOCKS.map(s=>stockRowHTML(p,s)).join('');
   // Bonds
   const issuers=CLIST.filter(c=>c!==p && c.fiscal && !c.annexedBy && !(c.fiscal.defaultDays>0)).sort((a,b)=>b.gdp-a.gdp).slice(0,60);
   const heldRows=I.bondsHeld.map((bd,i)=>{ const iss=CTRY[bd.issuer], mv=bondMarketValue(bd);
@@ -20617,7 +20802,7 @@ document.addEventListener('DOMContentLoaded', mobileSetup);
 // ═══ ANDROID APP: version stamp and self-update ═══
 // The same page runs on claude.ai and inside the Android app (window.AtlasApp). In the app it checks the
 // update server on start (and from the menu), downloads a newer game file and offers to restart into it.
-const ATLAS_BUILD = 223;
+const ATLAS_BUILD = 224;
 // ── PC / Mac app: the game's own website (GitHub Pages) installs as a desktop app from Chrome or Edge ──
 const IS_WEBAPP = /\.github\.io$/i.test(location.hostname);
 const IS_INSTALLED = (()=>{ try{ return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches; }catch(e){ return false; } })();
