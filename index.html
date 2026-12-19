@@ -5583,7 +5583,7 @@ function fiscalMonthly(c){
   const r = fiscalRating(c);
   const prev = F.rating;
   F.rating = r.r; F.score = r.score;
-  const target = Math.max(0.3, F.rate0 + (r.s - F.spread0));
+  const target = Math.max(0.3, F.rate0 + (r.s - F.spread0) + (c===G.player ? cbRatePremium(c) : 0));
   F.rate += (target - F.rate) * 0.25;           // markets reprice gradually
 
   if(c === G.player && prev && prev !== F.rating){
@@ -5845,7 +5845,7 @@ function computeBudgetFresh(p){
     annexed.n++; annexed.pop += t.pop||0; if(t.revolution) annexed.revolts++; if(t.taxExempt) annexed.exempt++;
   });
   const totalIncome   = Object.values(income).reduce((a,b)=>a+b,0);
-  if(isP){ expenses.corruption = polCorrDaily(p, expenses); expenses.politics = polSpendDaily(p); }   // corruption vs your 2010 level; propaganda and concessions
+  if(isP){ expenses.corruption = polCorrDaily(p, expenses); expenses.politics = polSpendDaily(p); expenses.inflation = cbIdleCashDaily(p); }   // corruption vs your 2010 level; propaganda and concessions
   const totalExpenses = Object.values(expenses).reduce((a,b)=>a+b,0);
   return {
     income, expenses, totalIncome, totalExpenses, annexed,
@@ -9867,7 +9867,7 @@ function updateMarketPrices(){
     m.demand = (NR_DAILY[k]||10000) * 50 * warBoost * worldDemandGrowth();
     const ratio = m.supply / Math.max(1, m.demand);
     const t = getMarketTier(ratio);
-    m.price = (NR_BASE_PRICE[k] || COMMODITY_BASE[k] || 1) * t.mult * (k==='crude_oil' ? corpOilMult() : 1);   // a company you control can move oil
+    m.price = (NR_BASE_PRICE[k] || COMMODITY_BASE[k] || 1) * t.mult * (k==='crude_oil' ? corpOilMult()*econOilMult() : 1);   // a company you control can move oil
     m.tier  = t.label;
     m.ratio = Math.round(ratio*100)/100;
   });
@@ -10386,7 +10386,7 @@ function* processDayTickGen(){
   // New approval: Happiness × 0.6 + EventModifier + tax approval impact, clamped 0–100
   const taxFxAppr = getTaxEffects(p);
   const newAppr = (p.happiness * 0.6) + (p.eventModifier || 0) + taxFxAppr.approvalMod
-               + (p.fiscal?.apprBase || 0) + psApprovalMod(p) + housingStats(p).appr + corpApprMod() + polApprMod(p);
+               + (p.fiscal?.apprBase || 0) + psApprovalMod(p) + housingStats(p).appr + corpApprMod() + polApprMod(p) + cbApprMod(p);
   p.appr = Math.max(0, Math.min(100, newAppr));
   p.stability = Math.max(3, Math.min(100, p.stability + (p.appr > 50 ? 0.02 : -0.06)));
   calcMilStrength(p);
@@ -10463,7 +10463,7 @@ function* processDayTickGen(){
   tickFX(p);
   if(p.intel) tickEmbeds(p);
   tickMissions(p);
-  tickAmbassadors(p); tickHousing(p); tickReparations(); tickRefugees(p); tickBloc(p); try{ tickPolitics(p); }catch(e){ console.warn('politics',e); }
+  tickAmbassadors(p); tickHousing(p); tickReparations(); tickRefugees(p); tickBloc(p); try{ tickPolitics(p); }catch(e){ console.warn('politics',e); } try{ tickEconomy(p); }catch(e){ console.warn('economy',e); }
   tickMilParts(p);
   tickAtomic(p); tickFallout(p);
   tickNeglect(p);
@@ -11429,8 +11429,10 @@ function econGrowth(c){
     parts.budget = Math.max(-0.01, Math.min(0.008, -bal*0.0012)); } else parts.budget = 0;
   parts.bloc = (typeof COALITIONS!=='undefined' && G.coalitions) ? blocGrowth(c) : 0;
   parts.trade = (c.tradeDev||0)*0.03;
-  parts.corp = isP ? corpGrowth() : 0;                        // companies you control (GPUs first, Starlink)                      // ports & export terminals built with development money (up to +0.6%/yr)
-  let g = parts.base + parts.industry + parts.investment + parts.debt + parts.budget + parts.bloc + parts.trade + parts.corp;
+  parts.corp = isP ? corpGrowth() : 0;                        // companies you control (GPUs first, Starlink)
+  parts.cycle = econCycleMod();                               // the world business cycle
+  parts.money = isP ? cbGrowth(c) : 0;                        // your interest rate, inflation, stimulus, bubbles                      // ports & export terminals built with development money (up to +0.6%/yr)
+  let g = parts.base + parts.industry + parts.investment + parts.debt + parts.budget + parts.bloc + parts.trade + parts.corp + parts.cycle + parts.money;
   if(isP){ const pm=getMultipliers(c); if(g>0) g *= pm.gdpGrowth||1; }
   if(c.wars?.size) { parts.war = -Math.abs(g)*0.4; g += parts.war; }
   if(isSanctioned(c)){ parts.sanctions = -(totalSanctioned(c) ? TOTAL_SANCTION.gdpDragPerYr : SANCTION.gdpDragPerYr); g += parts.sanctions; }
@@ -11455,7 +11457,7 @@ function borderPoint(a,b){
 // GDP growth (annual %), shown as an arrow next to GDP
 function growthBreakdown(c){
   const P=c._growthParts; if(!P) return '';
-  const L={base:'trend',industry:'factories',investment:'public investment',debt:'debt drag',budget:'budget',bloc:'trade bloc',trade:'trade ports',corp:'companies you control',war:'war',sanctions:'sanctions'};
+  const L={base:'trend',industry:'factories',investment:'public investment',debt:'debt drag',budget:'budget',bloc:'trade bloc',trade:'trade ports',corp:'companies you control',cycle:'world economy',money:'interest rates & inflation',war:'war',sanctions:'sanctions'};
   return ' — '+Object.entries(P).filter(([,v])=>Math.abs(v)>=0.0005).map(([k,v])=>`${L[k]} ${v>0?'+':''}${(v*100).toFixed(1)}%`).join(', ')+(c===G.player?' (× ministers)':'');
 }
 function gdpGrowthPctYr(c){ return (c.gdpGrowthRate||0)*365*100; }
@@ -15516,6 +15518,7 @@ function renderBudgetSection(p){
     [`🕳️ Corruption Losses (index ${Math.round(p.pol?.corr||0)}, was ${Math.round(p.pol?.corr0||0)})`, Math.max(0,E.corruption||0), 'var(--red2)', 1],
     [`🧹 Savings From Lower Corruption (index ${Math.round(p.pol?.corr||0)}, was ${Math.round(p.pol?.corr0||0)})`, Math.max(0,-(E.corruption||0)), 'var(--green)', 0],
     [`🏛️ Politics (propaganda, concessions)`, E.politics||0, 'var(--gold)', 1],
+    [`💸 Inflation Eats Idle Cash (${(p.cb?.infl||0).toFixed(1)}% on treasury above 5% of GDP)`, E.inflation||0, 'var(--red2)', 1],
     [`🏛️ Embassy Maintenance (${n.embCount})`,                      E.embassies,   'var(--gold)', 1],
     [`💳 Debt Interest (${(p.fiscal?.rate??5).toFixed(1)}%/yr on $${Math.round(p.debt||0)}B)`, E.debt, 'var(--red2)', 1],
     [`📜 Crisis Liability Repayment (${(p.eventDebts||[]).length})`, E.eventDebt, 'var(--gold)', 1],
@@ -19299,6 +19302,196 @@ const _polLSH=leaderSheetHTML;
 leaderSheetHTML=function(c){ const h=_polLSH(c); if(!h || !c || c===G.player) return h; try{ const P=polOf(c); if(!P) return h; const g=P.parties[P.gov];
   return h+`<div style="font-size:11px;color:var(--text3);margin-top:3px">🏛️ <span style="color:${g.col}">●</span> ${mEsc(g.n)} · ${P.seats[P.gov]}/300 · ${P.elected?`election ${polDate(P.nextEl)}`:'no elections'}</div>`; }catch(e){ return h; } };
 
+// ═══ ECONOMY — a central bank (policy rate, inflation, independence, printing money) and a world business cycle
+// (recoveries, booms, bubbles, crashes, recessions). Inflation eats idle cash, so a hoarded treasury slowly loses value. ═══
+const ECON_PH={
+  recovery:  { n:'Recovery',  ico:'🌱', mod:0.004,  oil:1.00, stock:0.0002,  d:[365,700],  col:'var(--teal)',  txt:'The world is climbing out of the last downturn.' },
+  expansion: { n:'Expansion', ico:'📈', mod:0.002,  oil:1.05, stock:0.0002,  d:[700,2000], col:'var(--green)', txt:'Steady global growth.' },
+  boom:      { n:'Boom',      ico:'🚀', mod:0.008,  oil:1.15, stock:0.0005,  d:[365,700],  col:'var(--gold)',  txt:'Growth is running hot; asset prices are climbing.' },
+  bubble:    { n:'Bubble',    ico:'🫧', mod:0.010,  oil:1.25, stock:0.0009,  d:[180,540],  col:'#f19a50',      txt:'Markets look frothy. Bubbles burst.' },
+  slowdown:  { n:'Slowdown',  ico:'🐢', mod:-0.004, oil:0.95, stock:-0.0002, d:[180,365],  col:'var(--text2)', txt:'Global growth is cooling.' },
+  recession: { n:'Recession', ico:'📉', mod:-0.02,  oil:0.80, stock:-0.0006, d:[180,540],  col:'var(--red2)',  txt:'A global recession: trade and growth are shrinking everywhere.' },
+  crash:     { n:'Crash',     ico:'💥', mod:-0.035, oil:0.65, stock:-0.0012, d:[180,365],  col:'var(--red2)',  txt:'A financial crash: credit has frozen and markets are in free fall.' },
+};
+const ECON_NEXT={ recovery:[['expansion',1]], expansion:[['boom',0.6],['slowdown',0.4]], boom:[['bubble',0.35],['slowdown',0.65]], bubble:[['crash',1]],
+                  slowdown:[['recession',0.4],['expansion',0.6]], recession:[['recovery',1]], crash:[['recession',1]] };
+const CB_PRINT_CD=30, CB_IDLE=0.05;
+function econInit(){ if(!G.econ) G.econ={ ph:'recovery', since:G.totalDays, len:540 }; return G.econ; }
+function econPh(){ return ECON_PH[econInit().ph] || ECON_PH.expansion; }
+function econCycleMod(){ return G.econ ? econPh().mod : 0; }
+function econOilMult(){ return G.econ ? econPh().oil : 1; }
+function econStockDrift(){ return G.econ ? econPh().stock : 0; }
+// Global cycle: checked monthly
+function econCycleTick(){
+  const E=econInit(); if(G.totalDays%30!==7 || G.totalDays-E.since<E.len) return;
+  const opts=ECON_NEXT[E.ph]||[['expansion',1]]; let r=Math.random(), nx=opts[0][0];
+  for(const [k,w] of opts){ r-=w; if(r<=0){ nx=k; break; } }
+  const D=ECON_PH[nx]; E.prev=E.ph; E.ph=nx; E.since=G.totalDays; E.len=Math.round(D.d[0]+Math.random()*(D.d[1]-D.d[0]));
+  try{ updateMarketPrices(); }catch(e){}
+  if(nx==='crash'){                                   // markets fall off a cliff at once
+    STOCKS.forEach(s=>{ const st=G.markets?.stocks?.[s.id]; if(st) st.price*=0.72+Math.random()*0.08; });
+    const b=G.markets?.btc; if(b){ b.fair*=0.6; b.price*=0.6; }
+  }
+  addWorldEv(['recession','crash','slowdown'].includes(nx)?'w':'d', `${D.ico} World Economy: ${D.n}`, D.txt, D.ico, '');
+  const p=G.player;
+  if(p && ['recession','crash'].includes(nx) && !p.pol?.opp) econCrisisModal(p, nx==='crash'?'world-crash':'world-recession');
+}
+// ── Central bank (yours) ──
+function cbOf(p){
+  if(!p) return null; if(p.cb) return p.cb;
+  const F=FISCAL_2010[p.abbr]||{}, i0=Number.isFinite(F.infl)?Math.max(-1,Math.min(30,F.infl)):4;
+  const tgt = i0<3 ? 2 : i0<7 ? 4 : 5, ge=F.ge??0, law=p.governmentLaw;
+  const rate0=Math.max(0.25,Math.min(25,Math.round((i0+0.5)*4)/4));
+  const ind=(['democracy','free_market','technocracy'].includes(law) && ge>0.3);
+  p.cb={ infl:i0, infl0:i0, tgt, rate:rate0, rate0, indep:ind, indep0:ind, print:0, lastPrint:-999, bubble:0, hist:[i0], slump:null, stim:null };
+  return p.cb;
+}
+function cbNeutral(p){ const C=cbOf(p); return C.tgt+1; }
+function cbDrivers(p){
+  const C=cbOf(p), b=computeBudget(p), balPct=b.net*365/Math.max(1,p.gdp)*100;
+  return {
+    legacy: (C.infl0-C.tgt)*(C.indep?0.15:0.6),
+    policy: -(C.rate-cbNeutral(p))*0.6,
+    cycle: econCycleMod()*60 + (C.slump && C.slump.until>G.totalDays ? -1.5 : 0),
+    printing: C.print*1.2,
+    deficit: Math.max(0,-balPct-4)*0.15,
+    oil: (marketPrice('crude_oil')/(NR_BASE_PRICE.crude_oil||80)-1)*2,
+    currency: (1-(p.fx||1))*5,
+  };
+}
+function cbTarget(p){ const C=cbOf(p); return C.tgt + Object.values(cbDrivers(p)).reduce((a,b)=>a+b,0); }
+function tickEconomy(p){
+  econInit(); econCycleTick();
+  const C=cbOf(p); if(!C) return;
+  if((G.totalDays+p.id)%5===0) C._tgt=cbTarget(p);
+  const tgt=C._tgt ?? cbTarget(p);
+  C.infl=Math.max(-5,Math.min(80, C.infl+(tgt-C.infl)/150));
+  C.print=Math.max(0,C.print*Math.pow(0.5,1/365));                       // printing's push on prices fades over about a year
+  if(p.fiscal) p.fiscal.infl=C.infl;
+  // The bank sets rates itself when independent (and when you are out of power)
+  if((C.indep || p.pol?.opp) && (G.totalDays+p.id)%30===3){
+    const want=Math.max(0.1,Math.min(25, cbNeutral(p)+1.5*(C.infl-C.tgt)+40*econCycleMod()));
+    const step=Math.max(-0.5,Math.min(0.5,want-C.rate)); if(Math.abs(step)>=0.125){ const old=C.rate; C.rate=Math.round((C.rate+step)*4)/4;
+      if(!p.pol?.opp && Math.abs(C.rate-old)>=0.25) addEv('i','🏦 Central Bank',`The central bank ${C.rate>old?'raises':'cuts'} its rate to ${C.rate.toFixed(2)}% (inflation ${C.infl.toFixed(1)}%, target ${C.tgt}%).`); }
+  }
+  // Asset bubble at home: cheap money and fast growth inflate it
+  const gy=(p.gdpGrowthRate||0)*36500, ph=econInit().ph;
+  C.bubble=Math.max(0,Math.min(100, C.bubble + Math.max(0,cbNeutral(p)-1-C.rate)*0.02 + Math.max(0,gy-5)*0.01 + (ph==='boom'||ph==='bubble'?0.03:0) - 0.025));
+  if(C.bubble>=100){ C.bubble=20; C.slump={ until:G.totalDays+365 };
+    addEv('w','🫧 Bubble Bursts','Property and share prices at home collapse. Growth −2.5% for a year, approval hit.');
+    addWorldEv('w','🫧 Bubble Bursts',`${p.flag}${p.name}'s property and stock bubble bursts.`, p.flag, '🫧');
+    if(p.pol) polFx(p.pol,-5,180,'Bubble burst');
+    if(!p.pol?.opp) econCrisisModal(p,'bubble'); }
+  if(G.totalDays%3===0){ C.hist.push(+C.infl.toFixed(2)); if(C.hist.length>180) C.hist.shift(); }
+  if(C.stim && C.stim.until<=G.totalDays) C.stim=null;
+  if(C.slump && C.slump.until<=G.totalDays) C.slump=null;
+}
+function cbGrowth(p){
+  const C=p.cb; if(!C) return 0;
+  // Only changes from where you started count: 2010's own rates and inflation are already in the growth trend
+  const r0=Math.max(C.rate0,cbNeutral(p)-2);
+  let g=-Math.max(-1.5,Math.min(1.5,(C.rate-r0)*0.15))/100;
+  if(C.infl>Math.max(10,C.infl0+2)) g-=(C.infl-Math.max(10,C.infl0+2))*0.001; if(C.infl<0) g-=0.005;
+  if(C.slump && C.slump.until>G.totalDays) g-=0.025;
+  if(C.stim && C.stim.until>G.totalDays) g+=C.stim.g;
+  return g;
+}
+function cbApprMod(p){
+  const C=p.cb; if(!C) return 0;
+  const base=Math.max(C.infl0,C.tgt+2);                                   // people are used to 2010's inflation
+  return -Math.min(15,Math.max(0,C.infl-base)*0.7) + (C.infl0>C.tgt+2 ? Math.min(3,Math.max(0,C.infl0-Math.max(C.infl,C.tgt))*0.3) : 0)
+         - (C.infl<0?2:0) - Math.max(0,C.rate-Math.max(C.rate0,cbNeutral(p)+3))*0.4;
+}
+function cbRatePremium(p){ const C=p.cb; if(!C) return 0; const i0=C.indep0??C.indep; return (C.rate-C.rate0)*0.4 + Math.max(0,C.infl-Math.max(C.infl0,C.tgt))*0.25 + (i0&&!C.indep?0.5 : !i0&&C.indep?-0.3 : 0); }
+function cbFxPush(p){ const C=p.cb; if(!C) return 0; const i0=C.indep0??C.indep; return 0.006*(C.rate-C.rate0) + (C.indep?0.02:0) - (i0?0.02:0); }
+function cbIdleCashDaily(p){ const C=p.cb; if(!C || C.infl<=0) return 0; return Math.max(0,(p.treasury||0)-CB_IDLE*p.gdp)*C.infl/100/365*0.5; }
+// ── Your levers ──
+function cbSetRate(d){
+  const p=G.player, C=cbOf(p); if(!C) return;
+  if(C.indep){ addEv('w','🏦 Central Bank','The central bank is independent and sets its own rate. Take control of it first.'); return; }
+  C.rate=Math.max(0,Math.min(30,Math.round((C.rate+d)*4)/4)); C._tgt=cbTarget(p);
+  econRefresh();
+}
+function cbSetIndep(v){
+  const p=G.player, C=cbOf(p); if(!C || C.indep===!!v) return;
+  const go=()=>{ C.indep=!!v;
+    if(v){ p.fx=(p.fx||1)*1.02; addEv('d','🏦 Independent Central Bank','Markets cheer: the currency firms and inflation expectations settle over time. The bank now sets rates and you can no longer print money.'); }
+    else { p.fx=(p.fx||1)*0.97; addEv('w','🏦 Central Bank Under Your Control',`Markets are nervous: the currency slips 3%${C.indep0?' and borrowing costs rise 0.5 points':''}. You can now set rates and print money.`); }
+    C._tgt=cbTarget(p); econRefresh(); };
+  if(v) go(); else hudConfirm('🏦 Take control of the central bank?','You will set interest rates yourself and can print money, but markets will charge you more (borrowing +0.5 points, currency −3%) and inflation will be harder to bring down.','Take control',go,true);
+}
+function cbPrint(pct){
+  const p=G.player, C=cbOf(p); if(!C) return;
+  if(C.indep){ addEv('w','🖨️ Printing Money','An independent central bank will not print money for you.'); return; }
+  if(G.totalDays-C.lastPrint<CB_PRINT_CD){ addEv('w','🖨️ Printing Money',`Wait ${CB_PRINT_CD-(G.totalDays-C.lastPrint)} more days.`); return; }
+  const amt=p.gdp*pct/100;
+  hudConfirm(`🖨️ Print ${fmtShort(amt)}?`,`That is ${pct}% of GDP straight into the treasury. Inflation will climb about ${(pct*1.2).toFixed(1)} points over the next year, the currency weakens about ${pct}% and your credit score drops.`,'Print it',()=>{
+    p.treasury+=amt; C.print+=pct; C.lastPrint=G.totalDays; p.fx=(p.fx||1)*(1-pct/100); creditHistory(p,-Math.round(pct*1.5),'Money printing');
+    C._tgt=cbTarget(p); addEv('w','🖨️ Money Printed',`${fmtShort(amt)} added to the treasury. Expect inflation to rise.`); econRefresh(); topbarUpdate(); }, true);
+}
+// Recessions and crashes: what will you do?
+function econCrisisModal(p, why){
+  if(!p || document.getElementById('pol-modal')) return;
+  const C=cbOf(p), stim=p.gdp*0.02, title = why==='world-crash' ? '💥 Global financial crash' : why==='bubble' ? '🫧 The bubble has burst' : '📉 Global recession';
+  polModal({ tag:'Economic crisis', title, sub: why==='bubble' ? 'Home prices and shares are collapsing and banks are wobbling. Growth will fall about 2.5 points for a year unless you act.' : `${econPh().txt} Your exports and growth will suffer.`, tint:'rgba(226,69,60,.16)',
+    opts:[ { k:'stim', ico:'💸', t:`Fiscal stimulus (${fmtShort(stim)})`, d:'Spend 2% of GDP on jobs and projects: growth +1.5 points for a year, approval +3. Adds to the deficit.', col:'var(--green)', dis:p.treasury<stim && (p.fiscal?.rating||'').startsWith('C') },
+           { k:'rates', ico:'🏦', t: C.indep ? 'Ask the central bank to cut rates' : 'Cut interest rates by 2 points', d: C.indep ? 'The independent bank will cut faster than usual (about 1.5 points).' : 'Cheaper borrowing lifts growth, but inflation and bubbles can follow.', col:'var(--teal)' },
+           { k:'austerity', ico:'✂️', t:'Austerity', d:'Cut public services 10%: the deficit shrinks, but approval −4 and growth −0.5 points.', col:'var(--gold)' },
+           { k:'wait', ico:'⏳', t:'Ride it out', d:'Do nothing and let markets recover by themselves.', col:'var(--text2)' } ] }, { kind:'econ', why });
+}
+function econAnswer(p, D, k){
+  const C=cbOf(p);
+  if(k==='stim'){ const s=p.gdp*0.02; p.treasury-=s; publicInvest?.(p, s, 1); C.stim={ until:G.totalDays+365, g:0.015 }; if(p.pol) polFx(p.pol,3,180,'Stimulus');
+    addEv('d','💸 Stimulus',`${fmtShort(s)} for jobs and projects. Growth +1.5 points for a year.`); }
+  if(k==='rates'){ C.rate=Math.max(0,C.rate-(C.indep?1.5:2)); C._tgt=cbTarget(p); addEv('i','🏦 Rate Cut',`The policy rate falls to ${C.rate.toFixed(2)}%.`); }
+  if(k==='austerity'){ if(p.fiscal) p.fiscal.psLevel=Math.max(PS_LEVEL_RANGE[0],(p.fiscal.psLevel??1)-0.1); if(p.pol) polFx(p.pol,-4,180,'Austerity'); C.stim={ until:G.totalDays+365, g:-0.005 };
+    addEv('w','✂️ Austerity','Public services cut 10%. The deficit narrows, approval falls.'); }
+}
+const _econPA=polAnswer;
+polAnswer=function(k){
+  const D=G._polD;
+  if(D?.kind==='econ'){ const M=document.getElementById('pol-modal'); if(!M || Date.now()-(+M.dataset.t||0)<600) return;
+    M.remove(); G._polD=null; resumeFromModal(); try{ econAnswer(G.player,D,k); }catch(e){ console.warn('econ',e); } econRefresh(); return; }
+  return _econPA(k);
+};
+function econRefresh(){ try{ if(document.getElementById('lp-finance')?.classList.contains('on')){ const el=document.getElementById('lp-finance'), host=el.parentElement, st=host?.scrollTop||0; renderFinance(); if(host) host.scrollTop=st; } }catch(e){} }
+function cbSectionHTML(p){
+  const C=cbOf(p); if(!C) return ''; const E=econInit(), ph=econPh(), dr=cbDrivers(p), nt=cbNeutral(p), opp=!!p.pol?.opp;
+  const left=Math.max(0,E.len-(G.totalDays-E.since)), iCol=C.infl>C.tgt+2?'var(--red2)':C.infl<0?'#6cc4f0':'var(--green)';
+  const g=cbGrowth(p)*100, a=cbApprMod(p), idle=cbIdleCashDaily(p);
+  const lbl={ legacy:C.indep?'old habits (fading)':'old habits (sticky without independence)', policy:'your interest rate', cycle:'world economy', printing:'money printing', deficit:'budget deficit', oil:'oil prices', currency:'weak currency' };
+  const box='background:var(--bg3);border:1px solid var(--border2);border-radius:4px;padding:8px 10px;margin-bottom:6px';
+  return `<div class="sec">🏦 Central Bank &amp; Economy</div>
+  <div style="${box}">
+    <div style="display:flex;align-items:center;gap:8px"><span style="font-size:20px">${ph.ico}</span><div style="flex:1"><div style="font-weight:700;color:${ph.col}">World economy: ${ph.n}</div>
+      <div style="font-size:var(--fs-xs);color:var(--text3)">${ph.txt} About ${Math.max(1,Math.round(left/30))} months more. World growth ${ph.mod>=0?'+':''}${(ph.mod*100).toFixed(1)} pts, oil ×${ph.oil.toFixed(2)}.</div></div></div></div>
+  <div style="${box}">
+    <div style="display:flex;align-items:center;gap:10px">
+      <div style="flex:1"><div style="font-size:var(--fs-xs);color:var(--text3)">Inflation</div><div style="font-size:22px;font-weight:700;color:${iCol};font-family:'IBM Plex Sans Condensed',sans-serif">${C.infl.toFixed(1)}%</div>
+        <div style="font-size:var(--fs-xs);color:var(--text3)">target ${C.tgt}% · heading for ${(C._tgt??cbTarget(p)).toFixed(1)}%</div></div>
+      ${typeof sparkline==='function'?sparkline(C.hist,120,34,C.infl>C.tgt+2?'#ff4d5e':'#4cf2b0'):''}</div>
+    <div style="font-size:var(--fs-xs);color:var(--text3);margin-top:5px;line-height:1.5">${Object.entries(dr).filter(([,v])=>Math.abs(v)>=0.05).map(([k,v])=>`${lbl[k]} <b style="color:${v>0?'var(--red2)':'var(--green)'}">${v>0?'+':''}${v.toFixed(1)}</b>`).join(' · ')||'No pressure either way.'}</div>
+  </div>
+  <div style="${box}">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <div style="flex:1;min-width:150px"><div style="font-size:var(--fs-xs);color:var(--text3)">Policy rate</div><div style="font-size:20px;font-weight:700;font-family:'IBM Plex Sans Condensed',sans-serif">${C.rate.toFixed(2)}%</div>
+        <div style="font-size:var(--fs-xs);color:var(--text3)">neutral ${nt.toFixed(2)}% · ${C.rate>nt+0.2?'tight: cools prices and growth':C.rate<nt-0.2?'loose: lifts growth and prices':'neutral'}</div></div>
+      <div style="display:flex;gap:4px">${[-0.5,-0.25,0.25,0.5].map(d=>`<button class="eab" style="font-size:var(--fs-xs);padding:3px 7px;${C.indep||opp?'opacity:.45':''}" onclick="cbSetRate(${d})">${d>0?'+':'−'}${Math.abs(d)}</button>`).join('')}</div></div>
+    <div style="display:flex;gap:4px;margin-top:6px;flex-wrap:wrap">
+      <button class="eab ${C.indep?'primary':''}" style="font-size:var(--fs-xs)" onclick="cbSetIndep(true)">🏛️ Independent</button>
+      <button class="eab ${!C.indep?'primary':''}" style="font-size:var(--fs-xs)" onclick="cbSetIndep(false)">🎛️ Government-controlled</button></div>
+    <div style="font-size:var(--fs-xs);color:var(--text3);margin-top:4px;line-height:1.4">${C.indep?'The bank chases its inflation target on its own. Markets trust it: lower borrowing costs, a firmer currency, and old inflation habits fade.':`You set the rate and can print money.${C.indep0?' Markets charge +0.5 points.':' Making the bank independent would cut borrowing costs 0.3 points and firm the currency.'} Old inflation habits stick.`}</div>
+    ${!C.indep?`<div style="display:flex;gap:4px;margin-top:6px;flex-wrap:wrap;align-items:center"><span style="font-size:var(--fs-xs);color:var(--text3)">🖨️ Print money:</span>${[1,3,5].map(x=>`<button class="eab" style="font-size:var(--fs-xs)" onclick="cbPrint(${x})">${x}% GDP · ${fmtShort(p.gdp*x/100)}</button>`).join('')}</div>`:''}
+  </div>
+  <div style="${box};font-size:var(--fs-xs);color:var(--text3);line-height:1.6">
+    🫧 Asset bubble at home <b style="color:${C.bubble>70?'var(--red2)':C.bubble>40?'#f19a50':'var(--text2)'}">${Math.round(C.bubble)}</b>/100 <span>(cheap money and fast growth inflate it; at 100 it bursts)</span><br>
+    📊 Effect on you: growth ${g>=0?'+':''}${g.toFixed(2)} pts/yr · approval ${a>=0?'+':''}${a.toFixed(1)} · borrowing ${cbRatePremium(p)>=0?'+':''}${cbRatePremium(p).toFixed(2)} pts<br>
+    💸 Inflation eats idle cash: ${fmtShort(idle)}/day on treasury above ${Math.round(CB_IDLE*100)}% of GDP. Invest it or move it to the State Bank.
+    ${C.slump?`<br>🫧 Bubble aftermath: growth −2.5 pts until ${fmtDateIn(C.slump.until-G.totalDays)}.`:''}${C.stim?`<br>💸 ${C.stim.g>0?'Stimulus':'Austerity'}: growth ${C.stim.g>0?'+':''}${(C.stim.g*100).toFixed(1)} pts until ${fmtDateIn(C.stim.until-G.totalDays)}.`:''}
+  </div>`;
+}
+
+POL_GUARD.push('cbSetRate','cbSetIndep','cbPrint');
 // Weekly war simulation + AI peace-seeking
 function tickWars(){ const g=tickWarsGen(); while(!g.next().done){} }
 function* tickWarsGen(){
@@ -20635,6 +20828,7 @@ function tickMarkets(){
     if(s.sector==='pharma') r += 0.003*(health-(M.healthRef??health));
     if(s.sector==='aero') r += 0.3*(((G.goodsMarket?.aviation?.mult||1))-(M.aeroRef??(G.goodsMarket?.aviation?.mult||1)));
     if(s.sector==='tech') r += 0.35*(((G.goodsMarket?.tech?.mult||1))-(M.techRef??(G.goodsMarket?.tech?.mult||1)));
+    r += econStockDrift();                                         // booms lift shares, recessions sink them
     r -= 0.004*Math.log(st.price/fair);
     st.price=Math.max(0.5, st.price*Math.exp(r)); st.hist.push(st.price); if(st.hist.length>180) st.hist.shift();
     // A share past $1,000 splits 10-for-1, as real companies do: ten times the shares at a tenth of the price, same value
@@ -20998,7 +21192,7 @@ function tickFX(p){
   const reservesPct=(Math.max(0,p.treasury)+(p.stateBank?.balance||0))/Math.max(1,p.gdp)*100;
   const tradePct=((b.income.exports||0)-(b.expenses.inputImports||0)-(b.expenses.fuelImports||0))*k;
   const balPct=b.net*k, infl=p.fiscal?.infl ?? 4;
-  const fund=Math.max(0.5,Math.min(1.5, 1 + 0.008*(reservesPct-3) + 0.015*tradePct + 0.01*balPct - 0.01*(infl-4) - (p.fiscal?.defaultDays>0?0.25:0)));
+  const fund=Math.max(0.5,Math.min(1.5, 1 + 0.008*(reservesPct-3) + 0.015*tradePct + 0.01*balPct - 0.01*(infl-4) + cbFxPush(p) - (p.fiscal?.defaultDays>0?0.25:0)));
   p.fxFund=fund;
   p.fx=Math.max(0.3,Math.min(2, p.fx + 0.01*(fund-p.fx) + 0.004*gauss()*p.fx));
   p.fxHist.push(p.fx); if(p.fxHist.length>180) p.fxHist.shift();
@@ -21183,7 +21377,7 @@ const SAVE_SLOTS = ['auto','slot1','slot2','slot3'];
 const SAVE_SLOT_NAME = { auto:'Autosave', slot1:'Slot 1', slot2:'Slot 2', slot3:'Slot 3' };
 const LS_PREFIX = 'dominion_save_';
 const CLOUD_CHUNK = 180000;                         // chars per cloud document (cap is 256 KiB)
-const G_SAVE_KEYS = ['unBlocks','sport','unActive','climateAccord','year','month','day','totalDays','wars','trades','market','foodPriceMultiplier','unResolutions','unHistory','unLastProposal','worldGdp0',
+const G_SAVE_KEYS = ['econ','unBlocks','sport','unActive','climateAccord','year','month','day','totalDays','wars','trades','market','foodPriceMultiplier','unResolutions','unHistory','unLastProposal','worldGdp0',
   'imfLoans','playerLoans','aiLoanRequests','un','customDissolved','customInvites','coalitions','coalitionApps','markets',
   'goodsMarket','monthStart','autoPauseMonthly','_budgetPeriod','intelTargetId','playerTitle','ceasefires','_rivalsV186'];
 const COUNTRY_SKIP = new Set(['_ports','_bud','_budDay','_pv','_pvV','_infraFx','_infraFxDay','_iv','_ivDay']);           // rebuilt on demand
@@ -21782,7 +21976,7 @@ document.addEventListener('DOMContentLoaded', mobileSetup);
 // ═══ ANDROID APP: version stamp and self-update ═══
 // The same page runs on claude.ai and inside the Android app (window.AtlasApp). In the app it checks the
 // update server on start (and from the menu), downloads a newer game file and offers to restart into it.
-const ATLAS_BUILD = 225;
+const ATLAS_BUILD = 226;
 // ── PC / Mac app: the game's own website (GitHub Pages) installs as a desktop app from Chrome or Edge ──
 const IS_WEBAPP = /\.github\.io$/i.test(location.hostname);
 const IS_INSTALLED = (()=>{ try{ return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches; }catch(e){ return false; } })();
@@ -23002,6 +23196,7 @@ function nationalDebtCard(p){
     </div>
   </div>
   ${p.fiscal?.capBonus?`<div style="font-size:12px;color:var(--teal);margin-bottom:4px;">Early redemptions have raised your institutional credit line by +${Math.round(p.fiscal.capBonus*100)}%.</div>`:''}
+  ${cbSectionHTML(p)}
   ${(()=>{ const fx=p.fx||1, f=p.fxFund||1, h=p.fxHist||[1], d30=h.length>30?fx/h[h.length-31]-1:0;
     return `<div style="background:var(--bg3);border:1px solid var(--border);border-radius:3px;padding:7px 10px;margin-bottom:8px;font-size:12.5px;color:var(--text2);display:flex;gap:10px;align-items:center;">
       <div style="flex:1;">💱 <b style="color:#e8fbff">Currency index ${fx.toFixed(3)}</b> <span style="color:${fx>=1?'var(--green)':'var(--red2)'}">${fx>=1?'+':''}${((fx-1)*100).toFixed(1)}% vs 2010</span> · 30d ${d30>=0?'+':''}${(d30*100).toFixed(1)}% · fundamentals point to ${f.toFixed(2)}

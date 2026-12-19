@@ -1,7 +1,7 @@
 {
-  "version": 225,
+  "version": 226,
   "file": "index.html",
   "minApp": 1,
   "apk": "https://github.com/IronMuttz/Project-A.T.L.A.S/raw/main/ATLAS.apk",
-  "notes": "Domestic politics. Every country has 3 parties (real ones for 50+ countries) and a 300-seat parliament. Elections every 4 years, with real first dates (Pakistan May 2013, UK May 2010, USA Nov 2012); hybrid regimes give the incumbent an edge, one-party states and monarchies don't vote. Campaign pledges become promises you must keep; coalitions come with a price. Lose and you lead the opposition while the winners run your country their way (taxes, spending, building, war); hold rallies, organise protests, court the third party and table no-confidence motions to win it back, or topple them in the streets. Unrest, protests and strikes, press freedom, propaganda and corruption. Govern brilliantly for 18 months and the people may ask you to lead for life or defer elections, at no cost. AI governments change at elections and new leaders keep everything their predecessors knew about you."
+  "notes": "Economy: a central bank in the Finance tab. Inflation now moves for real: your interest rate, old inflation habits, printing money, deficits, oil prices, the currency and the world economy all push it. Make the bank independent (markets trust it) or take control to set rates and print money yourself. High inflation costs approval; tight money slows growth; cheap money can inflate an asset bubble that bursts. Inflation slowly eats idle cash above 5% of GDP in the treasury, so invest it or move it to the State Bank. A world business cycle runs through recoveries, expansions, booms, bubbles, slowdowns, recessions and crashes, moving growth everywhere, oil prices and stock markets. When a recession or crash hits you choose: stimulus, rate cuts, austerity or ride it out."
 }
