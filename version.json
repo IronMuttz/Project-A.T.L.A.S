@@ -1,7 +1,7 @@
 {
-  "version": 228,
+  "version": 229,
   "file": "index.html",
   "minApp": 1,
   "apk": "https://github.com/IronMuttz/Project-A.T.L.A.S/raw/main/ATLAS.apk",
-  "notes": "Fix: the Income / Spending / Net figures in the national budget strip (and on other countries' panels) now update live instead of staying frozen at their first value."
+  "notes": "Fix: Population & Income (State tab) now covers your whole realm, home plus annexed lands, so income bands, ages, students, workers, unemployed and the very rich add up to the population in the top bar. Each annexed land keeps its own incomes and age structure; median income and inequality are worked out across the whole realm."
 }

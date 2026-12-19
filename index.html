@@ -2423,13 +2423,53 @@ function incomeDist(c){
   const mil=Math.round(Object.entries(MIL_CREW).reduce((s,[k,v])=>s+(c.mil_units?.[k]||0)*v,0));
   return { mean, median:Math.exp(mu), gini, sig, mu, bands, hnwi, mil, drv:ID };
 }
+
+// ── The whole realm: home plus annexed lands, each keeping its own incomes, ages and jobs, added together so the
+// figures match the population in the top bar ──
+function realmLands(c){ return [c, ...realmTerritories(c)].filter(t=>(t.pop||0)>0.01); }
+function realmIncomeDist(c){
+  const ts=realmLands(c); if(ts.length<=1) return incomeDist(c);
+  const parts=ts.map(t=>({ t, D:incomeDist(t), n:t.pop*1e6 })), N=parts.reduce((a,x)=>a+x.n,0);
+  const bands=INCOME_BANDS.map((b,i)=>{ const people=parts.reduce((a,x)=>a+(x.D.bands[i]?.people||0),0); return { ...b, people, share:people/N }; });
+  const mean=parts.reduce((a,x)=>a+x.D.mean*x.n,0)/N;
+  const cdf=v=>v<=0?0:parts.reduce((a,x)=>a+x.n*_ncdf((Math.log(v)-x.D.mu)/x.D.sig),0)/N;
+  let lo=Math.log(30), hi=Math.log(5e7); for(let k=0;k<60;k++){ const m=(lo+hi)/2; if(cdf(Math.exp(m))<0.5) lo=m; else hi=m; }
+  const median=Math.exp((lo+hi)/2);
+  // Inequality across the whole realm, measured on the combined distribution (a Lorenz curve on a log grid)
+  const K=500, a0=Math.log(30), a1=Math.log(5e7); let cp=0, cy=0, prevC=0, gsum=0; const tot=[];
+  for(let k=1;k<=K;k++){ const xa=Math.exp(a0+(a1-a0)*(k-1)/K), xb=Math.exp(a0+(a1-a0)*k/K), cb=cdf(xb), m=Math.max(0,cb-prevC); prevC=cb; tot.push([m, m*Math.sqrt(xa*xb)]); }
+  const Y=tot.reduce((a,[,y])=>a+y,0)||1, P=tot.reduce((a,[m])=>a+m,0)||1;
+  tot.forEach(([m,y])=>{ const np=cp+m/P, ny=cy+y/Y; gsum+=(np-cp)*(ny+cy); cp=np; cy=ny; });
+  const gini=Math.max(0,Math.min(0.9,1-gsum));
+  const dens=lx=>parts.reduce((a,x)=>{ const z=(lx-x.D.mu)/x.D.sig; return a+x.n/x.D.sig*Math.exp(-z*z/2); },0);
+  const S=k=>parts.reduce((a,x)=>a+(x.D.drv[k]||0),0), W=k=>parts.reduce((a,x)=>a+(x.D.drv[k]||0)*x.n,0)/N;
+  const g0=ts.reduce((a,t)=>a+(t.gdp0||t.gdp||0),0);
+  const drv={ gf:S('gf'), nf:S('nf'), mf:S('mf'), pp:S('pp'), jobs:S('jobs'), outB:S('outB'), share:Math.min(1,S('jobs')/Math.max(1,N*0.45)),
+              laborShare:W('laborShare'), outBoost:W('outBoost'), giniCut:W('giniCut'), growth: g0>0 ? realmGDP(c)/g0-1 : 0 };
+  const own=parts[0].D;
+  return { mean, median, gini, sig:own.sig, mu:own.mu, bands, hnwi:parts.reduce((a,x)=>a+(x.D.hnwi||0),0), mil:parts.reduce((a,x)=>a+(x.D.mil||0),0),
+           drv, dens, parts, realm:true, N, lands:ts.length-1, gdppc:realmGDP(c)/Math.max(0.001,N/1e6),
+           edu:parts.reduce((a,x)=>a+eduRate(x.t)*x.n,0)/N };
+}
+function realmDemographics(c, D){
+  if(!D?.realm) return demographics(c, D);
+  const Ms=D.parts.map(x=>demographics(x.t, x.D)), sum=k=>Ms.reduce((a,m)=>a+(m[k]||0),0);
+  const N=sum('N'), ages={ kids:0, youth:0, work:0, old:0 }; Ms.forEach(m=>Object.keys(ages).forEach(k=>ages[k]+=m.ages[k]||0));
+  const labour=sum('labour'), unemp=sum('unemp'), employed=sum('employed'), prof=sum('prof');
+  const kids=ages.kids/N, youth=ages.youth/N, work=ages.work/N;
+  return { N, ages, students:sum('students'), unis:sum('unis'), enrolP:Ms.reduce((a,m)=>a+m.enrolP*m.N,0)/N, enrolT:Ms.reduce((a,m)=>a+m.enrolT*m.N,0)/N,
+    labour, unemp, unempRate:unemp/Math.max(1,labour), employed, agW:sum('agW'), inW:sum('inW'), svW:sum('svW'), prof, profShare:prof/Math.max(1,employed),
+    retirees:sum('retirees'), dependency:(ages.kids+ages.old)/Math.max(1,ages.work+ages.youth),
+    medianAge:Math.round(kids>=0.5 ? 7.5/kids : kids+youth>=0.5 ? 15+10*(0.5-kids)/youth : 25+40*(0.5-kids-youth)/Math.max(0.01,work)),
+    hnwi:sum('hnwi'), uhnwi:sum('uhnwi'), bill:sum('bill'), mil:sum('mil') };
+}
 function fmtPeople(n){ return n>=1e9?(n/1e9).toFixed(2)+'B' : n>=1e6?(n/1e6).toFixed(n>=1e8?0:1)+'M' : n>=1e3?(n/1e3).toFixed(n>=1e5?0:1)+'K' : String(Math.round(n)); }
 function fmtUSD(n){ return n>=1e6?'$'+(n/1e6).toFixed(1)+'M' : n>=1e3?'$'+(n/1e3).toFixed(n>=1e4?0:1)+'K' : '$'+Math.round(n); }
 function renderPopIncome(c){
-  const D=incomeDist(c), W=300, H=74, x0=Math.log(300), x1=Math.log(300000), X=v=>(Math.log(v)-x0)/(x1-x0)*W;
+  const D=realmIncomeDist(c), W=300, H=74, x0=Math.log(300), x1=Math.log(300000), X=v=>(Math.log(v)-x0)/(x1-x0)*W;
   // Density of incomes along a log axis, cut into the four bands
   const N=120, ys=[]; let ymax=0;
-  for(let i=0;i<=N;i++){ const lx=x0+(x1-x0)*i/N, z=(lx-D.mu)/D.sig, y=Math.exp(-z*z/2); ys.push([i/N*W,y]); if(y>ymax) ymax=y; }
+  for(let i=0;i<=N;i++){ const lx=x0+(x1-x0)*i/N, z=(lx-D.mu)/D.sig, y=D.dens ? D.dens(lx) : Math.exp(-z*z/2); ys.push([i/N*W,y]); if(y>ymax) ymax=y; }
   const Y=y=>H-4-(y/ymax)*(H-12);
   const areas=D.bands.map(b=>{ const a=Math.max(0,X(Math.max(300,b.lo||300))), e=Math.min(W,X(Math.min(300000,b.hi===Infinity?300000:b.hi)));
     if(e<=a) return ''; const pts=ys.filter(([x])=>x>=a&&x<=e); if(!pts.length) return '';
@@ -2443,9 +2483,10 @@ function renderPopIncome(c){
       <span style="color:var(--text2)">${b.name} <span style="color:var(--text3)">${b.hi===Infinity?'over '+fmtUSD(b.lo):b.lo?fmtUSD(b.lo)+'–'+fmtUSD(b.hi):'under '+fmtUSD(b.hi)}/yr</span></span>
       <b style="color:var(--text);font-variant-numeric:tabular-nums">${(b.share*100).toFixed(1)}%</b>
       <span style="color:var(--text2);font-variant-numeric:tabular-nums;min-width:46px;text-align:right">${fmtPeople(b.people)}</span></div>`).join('');
-  const edu=eduRate(c), eg=eduGain(c);
+  const edu=D.edu ?? eduRate(c), eg=eduGain(c);
   return `<div class="sec">👥 Population & Income</div>
   <div style="background:var(--bg3);border:1px solid var(--border2);border-radius:4px;padding:9px 11px;margin-bottom:8px;">
+    ${D.realm?`<div style="font-size:var(--fs-xs);color:var(--teal);margin-bottom:6px">🗺️ Whole realm: ${fmtPeople(D.N)} people (${fmtPeople(c.pop*1e6)} at home + ${fmtPeople(D.N-c.pop*1e6)} in ${D.lands} annexed land${D.lands>1?'s':''}). Each land keeps its own incomes and age structure.</div>`:''}
     <div style="display:flex;flex-wrap:wrap;gap:4px 14px;font-size:var(--fs-xs);color:var(--text3);margin-bottom:7px;">
       <span>Median income <b style="color:var(--text)">${fmtUSD(D.median)}/yr</b></span>
       <span>Average <b style="color:var(--text)">${fmtUSD(D.mean)}</b></span>
@@ -2455,7 +2496,7 @@ function renderPopIncome(c){
     ${(()=>{ const d=D.drv, pc=v=>`${v>=0?'+':''}${Math.round(v*100)}%`;
       return `<div style="display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-size:var(--fs-xs);background:var(--bg4);border-radius:3px;padding:6px 8px;margin-bottom:7px;">
         <span style="color:var(--text3);grid-column:1/-1;text-transform:uppercase;letter-spacing:.08em">What drives incomes</span>
-        <span style="color:var(--text2)">📈 GDP per person <span style="color:var(--text3)">(${pc(d.growth)} GDP since 2010)</span></span><b style="color:var(--text)">${fmtUSD(gdppc(c)*1000)}</b>
+        <span style="color:var(--text2)">📈 GDP per person <span style="color:var(--text3)">(${pc(d.growth)} GDP since 2010)</span></span><b style="color:var(--text)">${fmtUSD((D.gdppc ?? gdppc(c))*1000)}</b>
         <span style="color:var(--text2)">🏭 Industrial jobs <span style="color:var(--text3)">(${fmtNum(d.gf)} factories, ${fmtNum(d.nf)} mines, ${fmtNum(d.mf)} arms works, ${fmtNum(d.pp)} plants)</span></span><b style="color:var(--text)">${fmtPeople(d.jobs)} · ${(d.share*100).toFixed(1)}% of workers</b>
         <span style="color:var(--text2)">💼 Wages' share of the economy</span><b style="color:${d.laborShare>0.6005?'var(--green)':'var(--text)'}">${Math.round(d.laborShare*100)}%${d.laborShare>0.6005?` (+${((d.laborShare-0.6)*100).toFixed(1)})`:''}</b>
         <span style="color:var(--text2)">⚙️ Industrial output <span style="color:var(--text3)">(${fmtShort(d.outB)}/yr)</span></span><b style="color:${d.outBoost>=0.005?'var(--green)':'var(--text)'}">+${(d.outBoost*100).toFixed(1)}% incomes</b>
@@ -2511,7 +2552,7 @@ function demographics(c, D){
     retirees:ages.old*0.94, dependency:(ages.kids+ages.old)/Math.max(1,ages.work+ages.youth), medianAge:Math.round(kids>=0.5 ? 7.5/kids : kids+youth>=0.5 ? 15+10*(0.5-kids)/youth : 25+40*(0.5-kids-youth)/work), hnwi, uhnwi, bill, mil };
 }
 function renderDemographics(c, D){
-  const M=demographics(c, D), pct=v=>`${(v*100).toFixed(v<0.1?1:0)}%`, N=M.N;
+  const M=realmDemographics(c, D), pct=v=>`${(v*100).toFixed(v<0.1?1:0)}%`, N=M.N;
   let acc=0;
   const bar=AGE_BANDS.map(b=>{ const w=M.ages[b.k]/N*100, l=acc; acc+=w; return `<div title="${b.name} (${b.range}): ${w.toFixed(1)}%" style="position:absolute;left:${l}%;width:${w}%;top:0;bottom:0;background:${b.col};border-right:2px solid var(--bg3);box-sizing:border-box"></div>`; }).join('');
   const rows=AGE_BANDS.map(b=>`<div style="display:grid;grid-template-columns:10px 1fr auto auto;gap:7px;align-items:center;font-size:var(--fs-xs);padding:2px 0;">
@@ -22198,7 +22239,7 @@ document.addEventListener('DOMContentLoaded', mobileSetup);
 // ═══ ANDROID APP: version stamp and self-update ═══
 // The same page runs on claude.ai and inside the Android app (window.AtlasApp). In the app it checks the
 // update server on start (and from the menu), downloads a newer game file and offers to restart into it.
-const ATLAS_BUILD = 228;
+const ATLAS_BUILD = 229;
 // ── PC / Mac app: the game's own website (GitHub Pages) installs as a desktop app from Chrome or Edge ──
 const IS_WEBAPP = /\.github\.io$/i.test(location.hostname);
 const IS_INSTALLED = (()=>{ try{ return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches; }catch(e){ return false; } })();
