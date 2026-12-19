@@ -1,7 +1,7 @@
 {
-  "version": 229,
+  "version": 230,
   "file": "index.html",
   "minApp": 1,
   "apk": "https://github.com/IronMuttz/Project-A.T.L.A.S/raw/main/ATLAS.apk",
-  "notes": "Fix: Population & Income (State tab) now covers your whole realm, home plus annexed lands, so income bands, ages, students, workers, unemployed and the very rich add up to the population in the top bar. Each annexed land keeps its own incomes and age structure; median income and inequality are worked out across the whole realm."
+  "notes": "Country news: select any country to see its recent headlines (wars, deals, elections, protests, disasters, your own dealings with it), newest first, with how long ago each happened. The country panel shows the latest 4 (tap Show all for up to 12); the phone country sheet shows the latest 2. Headlines are kept in your save. A new game now also starts with a fresh business cycle and space race."
 }

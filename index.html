@@ -7648,7 +7648,8 @@ function startGame(){
   initUN();
   initCoalitions();
   G.markets=null; ensureInvest(p);
-  G.monthLog=[]; G.monthWorld=[]; setTimeout(()=>{ if(G.player) G.monthStart=monthSnapshot(G.player); },0);
+  G.monthLog=[]; G.monthWorld=[]; G.ctryNews={}; G.econ=null; G.space=null;   // a fresh game: no old headlines, a new business cycle and space race
+  setTimeout(()=>{ if(G.player) G.monthStart=monthSnapshot(G.player); },0);
   // Seed AI trade routes
   for(let i=0;i<30;i++){
     const a=CLIST[Math.floor(Math.random()*CLIST.length)];
@@ -10845,8 +10846,47 @@ function endWar(a,b){
 // ═══════════════════════════════════════════════════════════════════
 //   EVENTS
 // ═══════════════════════════════════════════════════════════════════
+
+// ═══ COUNTRY NEWS — every headline that names a country is filed under it (last 12 each, kept in the save),
+// so selecting a country shows what has been happening there ═══
+let _newsRe=null, _newsMap=null;
+function newsIndex(){
+  if(_newsRe && _newsRe._n===CLIST.length) return _newsRe;
+  _newsMap=new Map(); const names=[];
+  CLIST.forEach(c=>{ if(c?.name && c.name.length>=3){ _newsMap.set(c.name, c.abbr); names.push(c.name); } });
+  names.sort((a,b)=>b.length-a.length);
+  _newsRe=new RegExp('(^|[^A-Za-z])('+names.map(n=>n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')(?=$|[^A-Za-z])','g'); _newsRe._n=CLIST.length;
+  return _newsRe;
+}
+function newsFile(type, title, body, mine){
+  try{
+    if(!CLIST?.length || !G) return;
+    const t=String(title??'').replace(/<[^>]+>/g,'').trim(), b=String(body??'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
+    const re=newsIndex(); re.lastIndex=0; const hit=new Set(); let m;
+    const txt=t+' · '+b; while((m=re.exec(txt)) && hit.size<6){ const a=_newsMap.get(m[2]); if(a) hit.add(a); }
+    if(!hit.size) return;
+    const N=G.ctryNews=G.ctryNews||{}, item={ d:G.totalDays||0, k:type, t:t.slice(0,90), b:b.slice(0,220), y:mine?1:0 };
+    hit.forEach(a=>{ const L=N[a]=N[a]||[]; if(L.some(x=>x.d===item.d && x.t===item.t)) return; L.unshift(item); if(L.length>12) L.length=12; });
+  }catch(e){}
+}
+function newsAgo(d){ const n=Math.max(0,(G.totalDays||0)-d); return n===0?'today':n===1?'yesterday':n<45?`${n} days ago`:n<540?`${Math.round(n/30.4)} months ago`:`${(n/365).toFixed(1)} years ago`; }
+function newsMore(abbr){ (G._newsMore=G._newsMore||{})[abbr]=!(G._newsMore[abbr]); try{ lpRender(); }catch(e){} }
+function countryNewsHTML(c, opts){
+  if(!c) return ''; const all=(G.ctryNews?.[c.abbr]||[]), more=!!G._newsMore?.[c.abbr], n=opts?.n ?? (more?12:4), L=all.slice(0,n);
+  const col={ w:'var(--red2)', d:'var(--green)', i:'#6cc4f0' };
+  const rows=L.map(x=>`<div style="display:flex;gap:7px;padding:5px 0;border-bottom:1px solid var(--border)">
+      <span style="width:3px;border-radius:2px;background:${col[x.k]||'var(--text3)'};flex:none"></span>
+      <div style="min-width:0;flex:1"><div style="display:flex;justify-content:space-between;gap:8px;font-size:var(--fs-sm)"><b style="color:var(--text);min-width:0">${mEsc(x.t)}</b><span style="font-size:var(--fs-xs);color:var(--text3);white-space:nowrap">${x.y?'you · ':''}${newsAgo(x.d)}</span></div>
+      ${x.b?`<div style="font-size:var(--fs-xs);color:var(--text2);line-height:1.4;margin-top:1px;display:-webkit-box;-webkit-line-clamp:${opts?.compact?2:3};-webkit-box-orient:vertical;overflow:hidden">${mEsc(x.b)}</div>`:''}</div></div>`).join('');
+  if(opts?.compact) return L.length ? `<div style="margin:6px 0 2px"><div style="font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.08em">📰 Latest</div>${rows}</div>` : '';
+  return `<div class="sec">📰 Recent News · ${mEsc(c.name)}</div>
+    <div style="background:var(--bg3);border:1px solid var(--border2);border-radius:4px;padding:3px 10px 5px;margin-bottom:8px">
+      ${rows || `<div style="font-size:var(--fs-sm);color:var(--text3);padding:6px 0">No headlines about ${mEsc(c.name)} yet. News is gathered as it happens.</div>`}
+      ${all.length>4?`<div style="text-align:center;padding-top:5px"><button class="eab" style="font-size:var(--fs-xs);padding:2px 10px" onclick="newsMore('${c.abbr}')">${more?'Show less':`Show all ${all.length}`}</button></div>`:''}
+    </div>`;
+}
 function addEv(type,title,text,act){
-  title=noFlags(title); text=noFlags(text);
+  title=noFlags(title); text=noFlags(text); newsFile(type,title,text,1);
   try{ GAME_LOG.push({ d:G.player?fmtDate():'—', k:type, t:String(title).replace(/<[^>]+>/g,''), x:String(text).replace(/<[^>]+>/g,'').slice(0,300) }); if(GAME_LOG.length>200) GAME_LOG.shift(); }catch(e){}
   (G.monthLog=G.monthLog||[]).push({type,title,text}); if(G.monthLog.length>80) G.monthLog.shift();
   const el=document.createElement('div'); el.className=`ev ${type}${act?' ev-act':''}`;
@@ -11008,7 +11048,7 @@ function stripFlagsIn(el){
 }
 function noFlags(s){ return String(s??'').replace(FLAG_RE,'').replace(/\s{2,}/g,' ').replace(/\(\s+/g,'(').trim(); }
 function addWorldEv(type, title, body, flag1, flag2){
-  title=noFlags(title); body=noFlags(body); flag1=noFlags(flag1); flag2=noFlags(flag2);
+  title=noFlags(title); body=noFlags(body); flag1=noFlags(flag1); flag2=noFlags(flag2); newsFile(type,title,body,0);
   if(flag1 && title.includes(flag1)) flag1=''; if(flag2 && (title.includes(flag2)||flag2===flag1)) flag2='';   // no doubled icons
   if(type==='w'){ (G.monthWorld=G.monthWorld||[]).push({title,body,flag1}); if(G.monthWorld.length>40) G.monthWorld.shift(); }
   WORLD_EVENTS_LOG.unshift({ type, title, body, day:G.totalDays, flag1:flag1||'', flag2:flag2||'' });
@@ -11632,6 +11672,7 @@ function renderNation(){
     ${!isP ? giftButtonHTML(c) : ''}
     ${!isP ? unionButtonsHTML(c) : ''}
     ${!isP ? loansToHTML(c) : ''}
+    ${!isP ? countryNewsHTML(c) : ''}
     <div class="sg">
       <div class="sg-i"><div class="sg-l">GDP ${gdpArrow(c)}</div><div class="sg-v" style="font-size:var(--fs-lg);">$${fmtM(c.gdp)}</div></div>
       ${(()=>{ const ap=annexedStates.reduce((s,t)=>s+(t.pop||0),0); return `<div class="sg-i" ${ap>0.5?`title="${Math.round(c.pop).toLocaleString()}M at home + ${Math.round(ap).toLocaleString()}M in annexed lands"`:''}><div class="sg-l">Population</div><div class="sg-v" style="font-size:var(--fs-lg);">${fmtPeopleM(c.pop+ap)}</div>${ap>0.5?`<div style="font-size:var(--fs-xs);color:var(--text3);font-family:'IBM Plex Sans Condensed',sans-serif;">incl. ${Math.round(ap).toLocaleString()}M annexed</div>`:''}</div>`; })()}
@@ -21640,7 +21681,7 @@ const SAVE_SLOTS = ['auto','slot1','slot2','slot3'];
 const SAVE_SLOT_NAME = { auto:'Autosave', slot1:'Slot 1', slot2:'Slot 2', slot3:'Slot 3' };
 const LS_PREFIX = 'dominion_save_';
 const CLOUD_CHUNK = 180000;                         // chars per cloud document (cap is 256 KiB)
-const G_SAVE_KEYS = ['econ','space','unBlocks','sport','unActive','climateAccord','year','month','day','totalDays','wars','trades','market','foodPriceMultiplier','unResolutions','unHistory','unLastProposal','worldGdp0',
+const G_SAVE_KEYS = ['econ','space','ctryNews','unBlocks','sport','unActive','climateAccord','year','month','day','totalDays','wars','trades','market','foodPriceMultiplier','unResolutions','unHistory','unLastProposal','worldGdp0',
   'imfLoans','playerLoans','aiLoanRequests','un','customDissolved','customInvites','coalitions','coalitionApps','markets',
   'goodsMarket','monthStart','autoPauseMonthly','_budgetPeriod','intelTargetId','playerTitle','ceasefires','_rivalsV186'];
 const COUNTRY_SKIP = new Set(['_ports','_bud','_budDay','_budget','_pv','_pvV','_infraFx','_infraFxDay','_iv','_ivDay']);           // rebuilt on demand
@@ -22125,7 +22166,7 @@ function showCountrySheet(id){
   s.innerHTML=`<div class="msh-grab"></div>
     <div class="cs-h"><span class="cs-f">${c.flag}</span><div style="min-width:0;flex:1"><div class="cs-n">${mEsc(c.name)}</div><div class="cs-s">${mEsc(sub)}</div></div>
       <span class="cs-tag ${tagCls}">${tag}</span><button class="cs-x" onclick="closeCountrySheet()" aria-label="Close">✕</button></div>
-    ${c!==p?leaderSheetHTML(c):''}${relHtml}<div class="cs-mini">${mini}</div><div class="cs-acts">${acts}</div>
+    ${c!==p?leaderSheetHTML(c):''}${relHtml}<div class="cs-mini">${mini}</div>${c!==p?countryNewsHTML(c,{n:2,compact:true}):''}<div class="cs-acts">${acts}</div>
     ${c!==p?`<button class="cs-more" onclick="selCtry(${c.id})">FULL DETAILS ›</button>`:''}`;
   s.dataset.cid=c.id; s.classList.add('on'); document.body.classList.add('csheet-open');
   try{ applyTwemoji(s); }catch(e){}
@@ -22239,7 +22280,7 @@ document.addEventListener('DOMContentLoaded', mobileSetup);
 // ═══ ANDROID APP: version stamp and self-update ═══
 // The same page runs on claude.ai and inside the Android app (window.AtlasApp). In the app it checks the
 // update server on start (and from the menu), downloads a newer game file and offers to restart into it.
-const ATLAS_BUILD = 229;
+const ATLAS_BUILD = 230;
 // ── PC / Mac app: the game's own website (GitHub Pages) installs as a desktop app from Chrome or Edge ──
 const IS_WEBAPP = /\.github\.io$/i.test(location.hostname);
 const IS_INSTALLED = (()=>{ try{ return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches; }catch(e){ return false; } })();
