@@ -339,7 +339,7 @@ body.atlas-speaking #atlas-meter{display:inline-flex;}
 /* LEFT PANEL */
 #lp{width:var(--panel-lp);flex:0 0 var(--panel-lp);background:var(--bg2);border-right:1px solid var(--border2);display:flex;flex-direction:column;overflow:hidden;}
 .lptabs{display:flex;flex-wrap:wrap;border-bottom:1px solid var(--border);flex-shrink:0;}
-.lptabs .lpt{flex:1 0 16%;min-width:0;}   /* 11 tabs → two tidy rows instead of clipping off-panel */
+.lptabs .lpt{flex:1 0 13.5%;min-width:0;}   /* 11 tabs → two tidy rows instead of clipping off-panel */
 .lpt{flex:1;padding:5px 1px 4px;font-size:var(--fs-xs);font-weight:700;letter-spacing:.02em;text-transform:uppercase;cursor:pointer;text-align:center;color:var(--text3);transition:all .15s;border-bottom:2px solid transparent;display:flex;flex-direction:column;align-items:center;gap:1px;line-height:1.1;}
 .lpt-ico{font-size:var(--fs-xl);line-height:1;}
 .lpt:hover{color:var(--text2);}
@@ -1692,6 +1692,7 @@ body.mob .rrow{ min-height:36px; }
         <div class="lpt"    data-p="resources"  onclick="showLP(this,'resources')"> <span class="lpt-ico">⚙️</span>INDUSTRY</div>
         <div class="lpt"    data-p="trade"      onclick="showLP(this,'trade')">     <span class="lpt-ico">📦</span>TRADE</div>
         <div class="lpt"    data-p="military"   onclick="showLP(this,'military')">  <span class="lpt-ico">⚔️</span>DEFENSE</div>
+        <div class="lpt"    data-p="tech"       onclick="showLP(this,'tech')">      <span class="lpt-ico">🔬</span>SCIENCE</div>
         <div class="lpt"    data-p="diplo"      onclick="showLP(this,'diplo')">     <span class="lpt-ico">🌐</span>FOREIGN</div>
         <div class="lpt"    data-p="research"   onclick="showLP(this,'research')">  <span class="lpt-ico">🏦</span>BOI</div>
         <div class="lpt"    data-p="un"         onclick="showLP(this,'un')">        <span class="lpt-ico">🕊️</span>UN</div>
@@ -1707,6 +1708,7 @@ body.mob .rrow{ min-height:36px; }
         <div class="lppane"    id="lp-resources"></div>
         <div class="lppane"    id="lp-trade"></div>
         <div class="lppane"    id="lp-military"></div>
+        <div class="lppane"    id="lp-tech"></div>
         <div class="lppane"    id="lp-diplo"></div>
         <div class="lppane"    id="lp-research"></div>
         <div class="lppane"    id="lp-un"></div>
@@ -3951,7 +3953,8 @@ function getMultipliers(c){
   // Health event penalties (only for player country)
   const hb = (c === G.player) ? getHealthEventEffects(c) : {};
   const pb = (c === G.player) ? polEffects(c) : {};          // strikes and street unrest
-  const g=(key)=>1 + ((lb[key]||0)+(rb[key]||0)+(mb[key]||0)+(db[key]||0)+(hb[key]||0)+(pb[key]||0))/100;
+  const tb = (c === G.player) ? techBonuses(c) : {};         // technologies and satellites
+  const g=(key)=>1 + ((lb[key]||0)+(rb[key]||0)+(mb[key]||0)+(db[key]||0)+(hb[key]||0)+(pb[key]||0)+(tb[key]||0))/100;
   // Power efficiency multiplier (disasters can reduce this further)
   const basePowerEff = (c === G.player) ? getPowerEfficiencyMult(c) : 1;
   const disasterPowerPenalty = (db.powerEfficiency||0)/100; // negative value
@@ -5845,7 +5848,7 @@ function computeBudgetFresh(p){
     annexed.n++; annexed.pop += t.pop||0; if(t.revolution) annexed.revolts++; if(t.taxExempt) annexed.exempt++;
   });
   const totalIncome   = Object.values(income).reduce((a,b)=>a+b,0);
-  if(isP){ expenses.corruption = polCorrDaily(p, expenses); expenses.politics = polSpendDaily(p); expenses.inflation = cbIdleCashDaily(p); }   // corruption vs your 2010 level; propaganda and concessions
+  if(isP){ expenses.corruption = polCorrDaily(p, expenses); expenses.politics = polSpendDaily(p); expenses.inflation = cbIdleCashDaily(p); expenses.research = techRDCostDaily(p); expenses.space = spaceCostDaily(p); }   // corruption vs your 2010 level; propaganda and concessions
   const totalExpenses = Object.values(expenses).reduce((a,b)=>a+b,0);
   return {
     income, expenses, totalIncome, totalExpenses, annexed,
@@ -10463,7 +10466,7 @@ function* processDayTickGen(){
   tickFX(p);
   if(p.intel) tickEmbeds(p);
   tickMissions(p);
-  tickAmbassadors(p); tickHousing(p); tickReparations(); tickRefugees(p); tickBloc(p); try{ tickPolitics(p); }catch(e){ console.warn('politics',e); } try{ tickEconomy(p); }catch(e){ console.warn('economy',e); }
+  tickAmbassadors(p); tickHousing(p); tickReparations(); tickRefugees(p); tickBloc(p); try{ tickPolitics(p); }catch(e){ console.warn('politics',e); } try{ tickEconomy(p); }catch(e){ console.warn('economy',e); } try{ tickTech(p); }catch(e){ console.warn('tech',e); }
   tickMilParts(p);
   tickAtomic(p); tickFallout(p);
   tickNeglect(p);
@@ -11431,8 +11434,9 @@ function econGrowth(c){
   parts.trade = (c.tradeDev||0)*0.03;
   parts.corp = isP ? corpGrowth() : 0;                        // companies you control (GPUs first, Starlink)
   parts.cycle = econCycleMod();                               // the world business cycle
-  parts.money = isP ? cbGrowth(c) : 0;                        // your interest rate, inflation, stimulus, bubbles                      // ports & export terminals built with development money (up to +0.6%/yr)
-  let g = parts.base + parts.industry + parts.investment + parts.debt + parts.budget + parts.bloc + parts.trade + parts.corp + parts.cycle + parts.money;
+  parts.money = isP ? cbGrowth(c) : 0;                        // your interest rate, inflation, stimulus, bubbles
+  parts.tech = isP ? techGrowth(c) : 0;                       // technologies, Moon base, Mars colony                      // ports & export terminals built with development money (up to +0.6%/yr)
+  let g = parts.base + parts.industry + parts.investment + parts.debt + parts.budget + parts.bloc + parts.trade + parts.corp + parts.cycle + parts.money + parts.tech;
   if(isP){ const pm=getMultipliers(c); if(g>0) g *= pm.gdpGrowth||1; }
   if(c.wars?.size) { parts.war = -Math.abs(g)*0.4; g += parts.war; }
   if(isSanctioned(c)){ parts.sanctions = -(totalSanctioned(c) ? TOTAL_SANCTION.gdpDragPerYr : SANCTION.gdpDragPerYr); g += parts.sanctions; }
@@ -11457,7 +11461,7 @@ function borderPoint(a,b){
 // GDP growth (annual %), shown as an arrow next to GDP
 function growthBreakdown(c){
   const P=c._growthParts; if(!P) return '';
-  const L={base:'trend',industry:'factories',investment:'public investment',debt:'debt drag',budget:'budget',bloc:'trade bloc',trade:'trade ports',corp:'companies you control',cycle:'world economy',money:'interest rates & inflation',war:'war',sanctions:'sanctions'};
+  const L={base:'trend',industry:'factories',investment:'public investment',debt:'debt drag',budget:'budget',bloc:'trade bloc',trade:'trade ports',corp:'companies you control',cycle:'world economy',money:'interest rates & inflation',tech:'technology & space',war:'war',sanctions:'sanctions'};
   return ' — '+Object.entries(P).filter(([,v])=>Math.abs(v)>=0.0005).map(([k,v])=>`${L[k]} ${v>0?'+':''}${(v*100).toFixed(1)}%`).join(', ')+(c===G.player?' (× ministers)':'');
 }
 function gdpGrowthPctYr(c){ return (c.gdpGrowthRate||0)*365*100; }
@@ -11551,6 +11555,7 @@ function lpRenderPane(nm){
   else if(nm==='coal')  renderCoalitions();
   else if(nm==='intel') renderIntel();
   else if(nm==='finance') renderFinance();
+  else if(nm==='tech') renderTech();
   else if(nm==='launch') renderLauncher();
 }
 
@@ -14417,7 +14422,7 @@ function nuclearStrike(att, def, quiet, aim, retal){
   if(!att || !def || (att.nukes||0)<1 || def===att) return false;
   if(att===G.player && att.treasury<ATOMIC.launchCost){ addEv('w','☢️ Launch',`A launch costs ${fmtShort(ATOMIC.launchCost)}.`); return false; }
   att.nukes--; att.treasury-=ATOMIC.launchCost;
-  const icpt = Math.random() < abmChance(def);                      // missile defence meets the warhead on the way down
+  const icpt = Math.random() < Math.min(0.95, abmChance(def)*techAbmPierce(att) + techAbmBonus(def));   // missile defence meets the warhead (hypersonics slip past, lasers help)
   if(att===G.player && !retal){
     if(att.nukeDoctrine==='nfu'){ att.nukeDoctrine='deter'; att.infamy=(att.infamy||0)+25; CLIST.forEach(c=>{ if(c!==att && !c.annexedBy) relShift(c,att,-20); });
       addEv('w','🕊️ Pledge Broken','You struck first despite your no-first-use pledge: +25 infamy and −20 relations with everyone.'); }
@@ -15519,6 +15524,8 @@ function renderBudgetSection(p){
     [`🧹 Savings From Lower Corruption (index ${Math.round(p.pol?.corr||0)}, was ${Math.round(p.pol?.corr0||0)})`, Math.max(0,-(E.corruption||0)), 'var(--green)', 0],
     [`🏛️ Politics (propaganda, concessions)`, E.politics||0, 'var(--gold)', 1],
     [`💸 Inflation Eats Idle Cash (${(p.cb?.infl||0).toFixed(1)}% on treasury above 5% of GDP)`, E.inflation||0, 'var(--red2)', 1],
+    [`🔬 Extra R&D (${(p.tech?.rd||0.5).toFixed(2)}% of GDP)`, E.research||0, 'var(--teal)', 1],
+    [`🚀 Space Programme (${(p.tech?.proj||[]).length} projects)`, E.space||0, 'var(--teal)', 1],
     [`🏛️ Embassy Maintenance (${n.embCount})`,                      E.embassies,   'var(--gold)', 1],
     [`💳 Debt Interest (${(p.fiscal?.rate??5).toFixed(1)}%/yr on $${Math.round(p.debt||0)}B)`, E.debt, 'var(--red2)', 1],
     [`📜 Crisis Liability Repayment (${(p.eventDebts||[]).length})`, E.eventDebt, 'var(--gold)', 1],
@@ -16256,7 +16263,7 @@ function runIntelOp(opId, targetId){
   p.treasury -= op.cost;
   p.intel.opsCD[cdKey] = G.totalDays + op.cd;
   if(opId==='false_flag') markAggression(p);
-  const chance = op.chance ? op.chance(p,t) : 1;
+  const chance = op.chance ? Math.min(0.97, op.chance(p,t)*techIntelMul(p)) : 1;   // big data, cyber command, quantum, spy satellites
   let res, success = Math.random() < chance;
   if(success){ res = op.action(p,t); success = res.ok; }
   else res = { ok:false, text: op.fail ? op.fail(p,t) : `${op.name} against ${t.name} failed.` };
@@ -17495,7 +17502,7 @@ function setWarStrat(tid, s){
   renderDiplo();
 }
 // Battle modifiers from strategy (and cyber attacks on command networks)
-function c4iMul(c){ return (c?.c4iUntil||0)>G.totalDays ? 0.8 : 1; }
+function c4iMul(c){ return ((c?.c4iUntil||0)>G.totalDays ? 0.8 : 1) * ((c?.blindUntil||0)>G.totalDays ? 0.9 : 1); }   // cyber-hit command, or satellites shot down
 function stratAtkMul(att, def){ const w=warOf(att,def); return (warStrat(att,w)==='blitz'?1.25:1)*c4iMul(att); }
 function stratDefMul(def, att){ const w=warOf(att,def); return (warStrat(def,w)==='defend'?1.2:1)*c4iMul(def); }
 function stratLossMul(c, opp){ const s=warStrat(c, warOf(c,opp)); return s==='blitz'?1.3 : s==='siege'?0.7 : 1; }
@@ -19492,6 +19499,221 @@ function cbSectionHTML(p){
 }
 
 POL_GUARD.push('cbSetRate','cbSetIndep','cbPrint');
+// ═══ SCIENCE — a research tree from 2010 to 2050 and a space programme (satellites, a station, the Moon, Mars).
+// Research points come from your R&D budget, education, research centres and GDP; each technology opens in its
+// real-world era and gives lasting bonuses. ═══
+const TECH_BR={ digital:{n:'Digital',ico:'💻'}, ai:{n:'AI & automation',ico:'🤖'}, mil:{n:'Military',ico:'⚔️'}, energy:{n:'Energy',ico:'⚡'}, bio:{n:'Biotech',ico:'🧬'}, space:{n:'Space',ico:'🚀'} };
+const TECHS={
+  net4g:   { b:'digital', ico:'📶', n:'4G networks',            yr:2010, cost:1500,  req:[],                    fx:{ growth:0.002 },                                  d:'Mobile internet everywhere: +0.2%/yr growth.' },
+  cloud:   { b:'digital', ico:'☁️', n:'Cloud computing',         yr:2011, cost:2500,  req:['net4g'],             fx:{ industryProduction:3 },                          d:'Industry +3%.' },
+  bigdata: { b:'digital', ico:'🗄️', n:'Big data',                yr:2012, cost:4000,  req:['cloud'],             fx:{ intel:0.10, stability:2 },                       d:'Intelligence operations +10% success; stability +2.' },
+  cyber:   { b:'digital', ico:'🛡️', n:'Cyber command',           yr:2014, cost:6000,  req:['bigdata'],           fx:{ intel:0.15, milStrength:2 },                     d:'Cyber and intel operations +15% success; military +2%.' },
+  net5g:   { b:'digital', ico:'📡', n:'5G networks',             yr:2019, cost:7000,  req:['net4g'],             fx:{ growth:0.003, tradeIncome:3 },                   d:'+0.3%/yr growth, trade income +3%.' },
+  quantum: { b:'digital', ico:'⚛️', n:'Quantum computing',       yr:2032, cost:30000, req:['ml','cyber'],        fx:{ growth:0.003, intel:0.15, milStrength:3 },       d:'+0.3%/yr growth, intel +15%, military +3%.' },
+  robots:  { b:'ai',      ico:'🦾', n:'Industrial robots',       yr:2010, cost:2500,  req:[],                    fx:{ industryProduction:5 },                          d:'Industry +5%.' },
+  ml:      { b:'ai',      ico:'🧠', n:'Machine learning',        yr:2014, cost:5000,  req:['bigdata'],           fx:{ industryProduction:3, growth:0.001 },            d:'Industry +3%, +0.1%/yr growth.' },
+  genai:   { b:'ai',      ico:'🤖', n:'Generative AI',           yr:2022, cost:15000, req:['ml','net5g'],        fx:{ growth:0.005, industryProduction:5 },            d:'+0.5%/yr growth, industry +5%.' },
+  autonomy:{ b:'ai',      ico:'🚗', n:'Autonomous vehicles',     yr:2025, cost:12000, req:['ml','robots'],       fx:{ tradeIncome:5, growth:0.002 },                   d:'Trade income +5%, +0.2%/yr growth.' },
+  agi:     { b:'ai',      ico:'🌐', n:'General AI',              yr:2040, cost:70000, req:['genai','quantum'],   fx:{ growth:0.01, industryProduction:10, milStrength:8 }, d:'+1%/yr growth, industry +10%, military +8%.' },
+  drones:  { b:'mil',     ico:'🛩️', n:'Combat drones',           yr:2010, cost:3000,  req:[],                    fx:{ milStrength:5 },                                 d:'Military strength +5%.' },
+  hyper:   { b:'mil',     ico:'☄️', n:'Hypersonic missiles',     yr:2021, cost:14000, req:['drones'],            fx:{ pierce:0.5 },                                    d:'Your ICBMs slip past half of enemy missile defences.' },
+  swarms:  { b:'mil',     ico:'🐝', n:'Drone swarms',            yr:2024, cost:10000, req:['drones','ml'],       fx:{ milStrength:8 },                                 d:'Military strength +8%.' },
+  laser:   { b:'mil',     ico:'🔦', n:'Laser air defence',       yr:2030, cost:20000, req:['hyper'],             fx:{ abm:0.15, milStrength:3 },                       d:'+15% chance to stop each incoming ICBM; military +3%.' },
+  renew:   { b:'energy',  ico:'☀️', n:'Cheap solar & wind',      yr:2012, cost:3000,  req:[],                    fx:{ industryProduction:2, happiness:2 },             d:'Industry +2%, happiness +2.' },
+  battery: { b:'energy',  ico:'🔋', n:'Grid batteries',          yr:2018, cost:6000,  req:['renew'],             fx:{ buildSpeed:8, industryProduction:2 },            d:'Build speed +8%, industry +2%.' },
+  smr:     { b:'energy',  ico:'⚡', n:'Small modular reactors',  yr:2028, cost:15000, req:['battery'],           fx:{ industryProduction:5, growth:0.002 },            d:'Industry +5%, +0.2%/yr growth.' },
+  fusion:  { b:'energy',  ico:'🌞', n:'Fusion power',            yr:2042, cost:80000, req:['smr','quantum'],     fx:{ industryProduction:15, growth:0.008, happiness:3 }, d:'Industry +15%, +0.8%/yr growth, happiness +3.' },
+  genomics:{ b:'bio',     ico:'🧬', n:'Genomics',                yr:2010, cost:2500,  req:[],                    fx:{ happiness:2, popGrowth:2 },                      d:'Happiness +2, population growth +2%.' },
+  mrna:    { b:'bio',     ico:'💉', n:'mRNA vaccines',           yr:2020, cost:7000,  req:['genomics'],          fx:{ happiness:3, stability:2 },                      d:'Happiness +3, stability +2.' },
+  genether:{ b:'bio',     ico:'🧪', n:'Gene therapy',            yr:2030, cost:20000, req:['mrna'],              fx:{ happiness:4, popGrowth:3 },                      d:'Happiness +4, population growth +3%.' },
+  longev:  { b:'bio',     ico:'⏳', n:'Longevity medicine',      yr:2045, cost:50000, req:['genether','genai'],  fx:{ happiness:6, stability:3 },                      d:'Happiness +6, stability +3.' },
+  reuse:   { b:'space',   ico:'🚀', n:'Reusable rockets',        yr:2015, cost:5000,  req:[],                    fx:{ space:0.4 },                                     d:'Space projects cost 40% less.' },
+  lifesup: { b:'space',   ico:'🧑‍🚀', n:'Deep-space life support', yr:2022, cost:12000, req:['reuse'],           fx:{},                                                d:'Needed for crewed Moon and Mars missions.' },
+  nprop:   { b:'space',   ico:'☢️', n:'Nuclear propulsion',      yr:2033, cost:25000, req:['lifesup','smr'],     fx:{ space:0.2, fast:0.5 },                           d:'Space projects −20%, and Mars missions take half the time.' },
+};
+const SPACE={
+  comsat:  { ico:'🛰️', n:'Communications satellite', cost:0.4, days:240,  max:6, yr:2010, d:'Trade income +1% each (up to 6).' },
+  spysat:  { ico:'🔭', n:'Spy satellite',            cost:0.8, days:300,  max:6, yr:2010, d:'Military +2% and intel operations +4% each (up to 6). Needed for anti-satellite strikes.' },
+  gps:     { ico:'📍', n:'Navigation constellation',  cost:6,   days:900,  max:1, yr:2010, d:'Trade income +3%, military +3%.' },
+  station: { ico:'🛸', n:'Space station',            cost:40,  days:1460, max:1, yr:2015, req:['reuse'], d:'Research +15%. Prestige: approval +3, every country +2.' },
+  moon:    { ico:'🌕', n:'Crewed Moon landing',      cost:60,  days:1460, max:1, yr:2018, req:['lifesup'], port:true, d:'Prestige: approval +8 and every country +4 relations, doubled if you are the first since 1972.' },
+  moonbase:{ ico:'🏗️', n:'Moon base',                cost:120, days:2190, max:1, yr:2028, req:['moon'], port:true, d:'+0.3%/yr growth and research +10%.' },
+  mars:    { ico:'🔴', n:'Crewed Mars landing',      cost:250, days:2555, max:1, yr:2032, req:['lifesup','moon'], port:true, d:'Prestige: approval +12 and every country +6 relations, doubled if you are first.' },
+  marscol: { ico:'🪐', n:'Mars colony',              cost:500, days:3650, max:1, yr:2042, req:['mars'], port:true, d:'+0.5%/yr growth and research +20%. Humanity becomes multi-planetary under your flag.' },
+};
+const SAT_2010={ USA:60, RUS:30, CHN:25, JPN:10, FRA:8, IND:8, GBR:6, DEU:6, ISR:5, ITA:4, CAN:4, KOR:3, BRA:2, ESP:2, IRN:1, PAK:1, TUR:1, ARG:1, AUS:2 };
+const TECH_RD0=0.5, TECH_RD_MAX=5, ASAT_COST=1;
+function techOf(p){ if(!p) return null; if(!p.tech) p.tech={ done:{}, cur:null, prog:0, bank:0, rd:TECH_RD0, sp:{}, proj:[] }; return p.tech; }
+function hasTech(p, id){ return !!p?.tech?.done?.[id]; }
+function techFx(p, key){ const T=p?.tech; if(!T) return 0; return Object.keys(T.done).reduce((s,id)=>s+(TECHS[id]?.fx?.[key]||0),0); }
+function spaceCount(p,k){ return p?.tech?.sp?.[k]||0; }
+function techBonuses(p){
+  const T=p?.tech; if(!T) return {};
+  const o={}; ['industryProduction','tradeIncome','milStrength','happiness','stability','popGrowth','buildSpeed'].forEach(k=>{ const v=techFx(p,k); if(v) o[k]=v; });
+  const sat=k=>Math.min(SPACE[k].max,spaceCount(p,k));
+  o.tradeIncome=(o.tradeIncome||0)+sat('comsat')*1+(spaceCount(p,'gps')?3:0);
+  o.milStrength=(o.milStrength||0)+sat('spysat')*2+(spaceCount(p,'gps')?3:0);
+  return o;
+}
+function techGrowth(p){ return techFx(p,'growth') + (spaceCount(p,'moonbase')?0.003:0) + (spaceCount(p,'marscol')?0.005:0); }
+function techIntelMul(p){ return 1 + techFx(p,'intel') + Math.min(6,spaceCount(p,'spysat'))*0.04; }
+function techAbmBonus(def){ return def===G.player ? techFx(def,'abm') : 0; }
+function techAbmPierce(att){ return att===G.player && hasTech(att,'hyper') ? 0.5 : 1; }
+function spaceDiscount(p){ let m=(1-techFx(p,'space')); if(typeof stockStake==='function' && stockStake(p,'SPACEX')>=0.5) m*=0.7; return Math.max(0.3,m); }
+function techRP(p){
+  const T=techOf(p), law=GOVERNMENT_LAWS[p.governmentLaw]||{}, edu=(typeof eduRate==='function'?eduRate(p):40);
+  const centres=1+0.6*infraSat(p,'research')+0.3*infraSat(p,'research_h')+0.2*infraSat(p,'university');
+  const space=1+(spaceCount(p,'station')?0.15:0)+(spaceCount(p,'moonbase')?0.1:0)+(spaceCount(p,'marscol')?0.2:0);
+  const gpu=(typeof corpPolicy==='function' && corpPolicy('NVDA')?.k==='home')?1.25:1;
+  return Math.pow(Math.max(1,p.gdp),0.6)*T.rd*(0.4+edu/100)*centres*space*gpu*(1+((law.bonuses?.researchSpeed)||0)/100)/4;
+}
+function techState(p, id){
+  const T=techOf(p), t=TECHS[id];
+  if(T.done[id]) return 'done'; if(T.cur===id) return 'cur';
+  const miss=t.req.filter(r=>!T.done[r]); if(miss.length) return 'req';
+  if(G.year<t.yr) return 'year'; return 'open';
+}
+function techPick(id){
+  const p=G.player, T=techOf(p), t=TECHS[id]; if(!t) return;
+  const st=techState(p,id);
+  if(st==='done'||st==='cur') return;
+  if(st==='req'){ addEv('w','🔬 Research',`${t.n} needs ${t.req.filter(r=>!T.done[r]).map(r=>TECHS[r].n).join(' and ')} first.`); return; }
+  if(st==='year'){ addEv('w','🔬 Research',`${t.n} can't be researched before ${t.yr}: the science isn't there yet.`); return; }
+  if(T.cur && T.prog>0){ T.bank+=T.prog*0.5; addEv('i','🔬 Research',`Switching: half the work on ${TECHS[T.cur].n} carries over.`); }
+  T.cur=id; T.prog=0; techRefresh();
+}
+function techSetRD(d){ const T=techOf(G.player); T.rd=Math.max(TECH_RD0,Math.min(TECH_RD_MAX,Math.round((T.rd+d)*4)/4)); techRefresh(); }
+function techRDCostDaily(p){ const T=p.tech; return T ? Math.max(0,T.rd-TECH_RD0)*p.gdp/100/365 : 0; }
+function spaceCostDaily(p){ return (p.tech?.proj||[]).reduce((s,x)=>s+x.cost/Math.max(1,x.days),0); }
+function spaceState(p, k){
+  const S=SPACE[k], T=techOf(p); if(spaceCount(p,k)>=S.max) return 'max'; if((T.proj||[]).some(x=>x.k===k)) return 'busy';
+  if(G.year<S.yr) return 'year';
+  const miss=(S.req||[]).filter(r=>TECHS[r] ? !T.done[r] : !spaceCount(p,r)); if(miss.length) return 'req';
+  if(S.port && !(infraCount(p,'spaceport')>0)) return 'port'; return 'open';
+}
+function spaceStart(k){
+  const p=G.player, T=techOf(p), S=SPACE[k]; if(!S) return;
+  const st=spaceState(p,k);
+  if(st==='max'){ addEv('i',`${S.ico} ${S.n}`,'You already have as many as are useful.'); return; }
+  if(st==='busy'){ addEv('i',`${S.ico} ${S.n}`,'Already under way.'); return; }
+  if(st==='year'){ addEv('w',`${S.ico} ${S.n}`,`Not possible before ${S.yr}.`); return; }
+  if(st==='req'){ addEv('w',`${S.ico} ${S.n}`,`Needs ${(S.req||[]).filter(r=>TECHS[r]?!T.done[r]:!spaceCount(p,r)).map(r=>TECHS[r]?.n||SPACE[r]?.n).join(' and ')}.`); return; }
+  if(st==='port'){ addEv('w',`${S.ico} ${S.n}`,'Crewed missions need a spaceport: build one in the Transport ministry.'); return; }
+  const cost=S.cost*spaceDiscount(p), days=Math.round(S.days*(k.startsWith('mars')&&hasTech(p,'nprop')?0.5:1));
+  hudConfirm(`${S.ico} Start: ${S.n}?`,`Costs ${fmtShort(cost)} spread over ${days>=365?`${(days/365).toFixed(1)} years`:`${days} days`} (${fmtShort(cost/days)}/day in the budget). ${S.d}`,'Start',()=>{
+    T.proj.push({ k, cost, days, left:days, start:G.totalDays }); addEv('d',`${S.ico} ${S.n}`,`Programme started: ready around ${fmtDateIn(days)}.`); techRefresh(); });
+}
+function spaceCancel(i){ const T=techOf(G.player), x=T.proj[i]; if(!x) return; T.proj.splice(i,1); addEv('w',`${SPACE[x.k].ico} Cancelled`,`${SPACE[x.k].n} cancelled. Money already spent is gone.`); techRefresh(); }
+function spaceDone(p, k){
+  const S=SPACE[k], T=techOf(p); T.sp[k]=(T.sp[k]||0)+1;
+  const Gs=G.space=G.space||{ firsts:{} };
+  let txt=S.d;
+  if(k==='station'){ if(p.pol) polFx(p.pol,3,180,'Space station'); CLIST.forEach(c=>{ if(c!==p && !c.annexedBy) relShift(c,p,2); }); }
+  if(k==='moon'||k==='mars'){
+    const first=!Gs.firsts[k]; if(first) Gs.firsts[k]={ abbr:p.abbr, y:G.year };
+    const a=(k==='moon'?8:12)*(first?2:1), r=(k==='moon'?4:6)*(first?2:1);
+    if(p.pol) polFx(p.pol,a,365,S.n); CLIST.forEach(c=>{ if(c!==p && !c.annexedBy) relShift(c,p,r); });
+    txt=`${first?'The first ':''}${k==='moon'?'crewed landing on the Moon since 1972':'humans on Mars'}! Approval +${a}, every country +${r}.`;
+    atlasSay?.(`${playerTitle()}, our astronauts have landed on ${k==='moon'?'the Moon':'Mars'}. The whole world is watching.`);
+  }
+  addEv('d',`${S.ico} ${S.n}`,txt);
+  if(k!=='comsat' && k!=='spysat') addWorldEv('d',`${S.ico} ${S.n}`,`${p.flag}${p.name}: ${txt.replace(/Approval.*$/,'').trim()}`, p.flag, S.ico);
+}
+// Anti-satellite strike: blind a rival's forces for a year
+function asatTargets(){ return CLIST.filter(c=>c!==G.player && !c.annexedBy && (c.sats??SAT_2010[c.abbr]??0)>0); }
+function asatStrike(id){
+  const p=G.player, c=CTRY[+id]; if(!p||!c) return;
+  if(!spaceCount(p,'spysat')){ addEv('w','🎯 Anti-Satellite Strike','You need at least one spy satellite to track the target.'); return; }
+  if(c.sats==null) c.sats=SAT_2010[c.abbr]||0;
+  if(c.sats<=0){ addEv('w','🎯 Anti-Satellite Strike',`${c.name} has no satellites left.`); return; }
+  hudConfirm(`🎯 Shoot down ${c.name}'s satellites?`,`Costs ${fmtShort(ASAT_COST)}. Destroys about a third of their satellites and blinds their forces for a year (war strength −10%). The debris endangers everyone in orbit: ${c.name} −15 relations, other space powers −3, infamy +8.`,'Fire',()=>{
+    if(p.treasury<ASAT_COST){ addEv('w','⚠️ Funds',`Need ${fmtShort(ASAT_COST)}.`); return; }
+    p.treasury-=ASAT_COST; const lost=Math.max(1,Math.round(c.sats*0.33)); c.sats-=lost; c.blindUntil=G.totalDays+365;
+    relShift(c,p,-15); p.infamy=(p.infamy||0)+8; markAggression?.(p);
+    CLIST.forEach(x=>{ if(x!==p && x!==c && !x.annexedBy && (x.sats??SAT_2010[x.abbr]??0)>0) relShift(x,p,-3); });
+    addEv('w','🎯 Satellites Destroyed',`${lost} of ${c.name}'s satellites are gone. Their forces are half-blind for a year.`);
+    addWorldEv('w','🎯 Anti-Satellite Strike',`${p.flag}${p.name} shoots down ${lost} satellites belonging to ${c.flag}${c.name}. A debris cloud spreads through orbit.`, p.flag, c.flag);
+    techRefresh(); }, true);
+}
+// The space race: other powers reach the Moon and Mars on their own timetable
+function spaceRacePlan(){
+  const Gs=G.space=G.space||{ firsts:{} };
+  if(!Gs.plan) Gs.plan={ moon:[['USA',2026+Math.round(Math.random()*4)],['CHN',2029+Math.round(Math.random()*3)],['IND',2035+Math.round(Math.random()*5)]],
+                         mars:[['USA',2039+Math.round(Math.random()*6)],['CHN',2041+Math.round(Math.random()*6)]] };
+  return Gs;
+}
+function spaceRaceTick(){
+  const Gs=spaceRacePlan(), p=G.player;
+  ['moon','mars'].forEach(k=>{ (Gs.plan[k]||[]).forEach(e=>{ if(e[2] || G.year<e[1]) return; const c=CLIST.find(x=>x.abbr===e[0]); if(!c || c===p || c.annexedBy){ e[2]=1; return; }
+    e[2]=1; const first=!Gs.firsts[k]; if(first) Gs.firsts[k]={ abbr:c.abbr, y:G.year };
+    addWorldEv('i',k==='moon'?'🌕 Moon Landing':'🔴 Humans on Mars',`${c.flag}${c.name} ${k==='moon'?`lands astronauts on the Moon${first?', the first since 1972':''}`:`lands humans on Mars${first?' for the first time in history':''}`}.`, c.flag, k==='moon'?'🌕':'🔴'); }); });
+}
+function tickTech(p){
+  const T=techOf(p); if(!T) return;
+  const rp=techRP(p); T.rpDay=rp;
+  if(T.cur){ T.prog+=rp+T.bank; T.bank=0; const t=TECHS[T.cur];
+    if(T.prog>=t.cost){ T.done[T.cur]=G.totalDays; const over=T.prog-t.cost; T.cur=null; T.prog=0; T.bank=over;
+      addEv('d',`${t.ico} Breakthrough: ${t.n}`,t.d);
+      if(t.yr>=2020) addWorldEv('i',`${t.ico} ${t.n}`,`${p.flag}${p.name} masters ${t.n.toLowerCase()}.`, p.flag, t.ico);
+      const nxt=Object.keys(TECHS).filter(id=>techState(p,id)==='open').sort((a,b)=>TECHS[a].cost-TECHS[b].cost)[0];
+      if(nxt) addEv('i','🔬 Pick Your Next Research',`Labs are free. Next up could be ${TECHS[nxt].n} (Science tab).`);
+      techRefresh(); } }
+  else T.bank=Math.min(T.bank+rp, 20000);                     // unassigned labs still bank their work
+  T.proj=(T.proj||[]).filter(x=>{ x.left--; if(x.left<=0){ spaceDone(p,x.k); return false; } return true; });
+  if(G.totalDays%30===11) spaceRaceTick();
+}
+function techRefresh(){ try{ if(document.getElementById('lp-tech')?.classList.contains('on')){ const el=document.getElementById('lp-tech'), host=el.parentElement, st=host?.scrollTop||0; renderTech(); if(host) host.scrollTop=st; } topbarUpdate?.(); }catch(e){} }
+function renderTech(){
+  const p=G.player, el=document.getElementById('lp-tech'); if(!p||!el) return;
+  const T=techOf(p), rp=techRP(p), cur=T.cur?TECHS[T.cur]:null, box='background:var(--bg3);border:1px solid var(--border2);border-radius:4px;padding:8px 10px;margin-bottom:6px';
+  const eta=cur?Math.ceil(Math.max(0,cur.cost-T.prog)/Math.max(0.01,rp)):0;
+  const doneN=Object.keys(T.done).length, all=Object.keys(TECHS).length;
+  const card=id=>{ const t=TECHS[id], st=techState(p,id), col={done:'var(--green)',cur:'var(--gold)',open:'var(--teal)',req:'var(--text3)',year:'var(--text3)'}[st];
+    const yrs=Math.ceil(t.cost/Math.max(0.01,rp)/365*10)/10;
+    const tag = st==='done' ? '✓ done' : st==='cur' ? `${Math.floor(T.prog/t.cost*100)}%` : st==='year' ? `from ${t.yr}` : st==='req' ? `needs ${t.req.filter(r=>!T.done[r]).map(r=>TECHS[r].ico).join('')}` : `${fmtNum(t.cost)} RP · ~${yrs}y`;
+    return `<div onclick="techPick('${id}')" style="cursor:${st==='open'?'pointer':'default'};border:1px solid ${st==='cur'?'var(--gold)':st==='open'?'rgba(95,217,196,.45)':'var(--border2)'};border-radius:4px;padding:5px 7px;background:${st==='done'?'rgba(76,242,176,.07)':'var(--bg4)'};opacity:${st==='req'||st==='year'?0.6:1}">
+      <div style="display:flex;justify-content:space-between;gap:6px;font-size:var(--fs-sm)"><b>${t.ico} ${t.n}</b><span style="font-size:var(--fs-xs);color:${col};white-space:nowrap">${tag}</span></div>
+      <div style="font-size:var(--fs-xs);color:var(--text3);margin-top:2px;line-height:1.35">${t.d}</div></div>`; };
+  const branches=Object.entries(TECH_BR).map(([b,B])=>`<div style="margin-top:6px"><div style="font-size:var(--fs-xs);color:var(--text2);font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin-bottom:3px">${B.ico} ${B.n}</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:5px">${Object.keys(TECHS).filter(id=>TECHS[id].b===b).map(card).join('')}</div></div>`).join('');
+  const disc=spaceDiscount(p), Gs=spaceRacePlan();
+  const proj=(T.proj||[]).map((x,i)=>{ const S=SPACE[x.k], f=1-x.left/x.days; return `<div style="display:flex;align-items:center;gap:7px;font-size:var(--fs-sm);padding:4px 0;border-bottom:1px solid var(--border)">
+      <span>${S.ico}</span><div style="flex:1"><div>${S.n} <span style="font-size:var(--fs-xs);color:var(--text3)">${Math.round(f*100)}% · ${fmtShort(x.cost/x.days)}/day · ready ${fmtDateIn(x.left)}</span></div>
+      <div style="height:4px;background:var(--bg4);border-radius:2px;margin-top:3px"><div style="height:100%;width:${f*100}%;background:var(--teal);border-radius:2px"></div></div></div>
+      <button class="eab" style="font-size:var(--fs-xs);padding:1px 6px" onclick="spaceCancel(${i})">✕</button></div>`; }).join('');
+  const sp=Object.entries(SPACE).map(([k,S])=>{ const st=spaceState(p,k), n=spaceCount(p,k), c=S.cost*disc;
+    const lab = st==='max' ? (S.max>1?`${n}/${S.max}`:'✓ done') : st==='busy' ? 'under way' : st==='year' ? `from ${S.yr}` : st==='req' ? `needs ${(S.req||[]).filter(r=>TECHS[r]?!T.done[r]:!spaceCount(p,r)).map(r=>TECHS[r]?.ico||SPACE[r]?.ico).join('')}` : st==='port' ? 'needs a spaceport' : `${fmtShort(c)}`;
+    return `<div style="display:flex;align-items:center;gap:7px;padding:5px 0;border-bottom:1px solid var(--border);font-size:var(--fs-sm);opacity:${st==='open'||st==='max'||st==='busy'?1:0.6}">
+      <span style="font-size:16px">${S.ico}</span><div style="flex:1;min-width:0"><b>${S.n}</b>${S.max>1&&n?` <span style="color:var(--teal)">×${n}</span>`:''}<div style="font-size:var(--fs-xs);color:var(--text3);line-height:1.35">${S.d}</div></div>
+      ${st==='open'?`<button class="eab primary" style="font-size:var(--fs-xs);padding:2px 7px;white-space:nowrap" onclick="spaceStart('${k}')">${lab}</button>`:`<span style="font-size:var(--fs-xs);color:${st==='max'?'var(--green)':'var(--text3)'};white-space:nowrap">${lab}</span>`}</div>`; }).join('');
+  const targets=asatTargets().sort((a,b)=>(b.sats??SAT_2010[b.abbr]??0)-(a.sats??SAT_2010[a.abbr]??0));
+  const firsts=Object.entries(Gs.firsts||{}).map(([k,f])=>`${k==='moon'?'🌕 Moon':'🔴 Mars'}: ${CLIST.find(c=>c.abbr===f.abbr)?.flag||''} ${CLIST.find(c=>c.abbr===f.abbr)?.name||f.abbr} (${f.y})`).join(' · ');
+  el.innerHTML=`<div class="sec">🔬 Research</div>
+  <div style="${box}">
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+      <div style="flex:1;min-width:150px"><div style="font-size:var(--fs-xs);color:var(--text3)">Research output</div><div style="font-size:20px;font-weight:700;font-family:'IBM Plex Sans Condensed',sans-serif">${rp.toFixed(1)} RP/day</div>
+        <div style="font-size:var(--fs-xs);color:var(--text3)">${fmtNum(Math.round(rp*365))} a year · ${doneN}/${all} technologies${T.bank>1?` · ${fmtNum(Math.round(T.bank))} RP banked`:''}</div></div>
+      <div><div style="font-size:var(--fs-xs);color:var(--text3)">R&amp;D budget</div><div style="display:flex;align-items:center;gap:4px"><button class="eab" style="font-size:var(--fs-xs);padding:2px 7px" onclick="techSetRD(-0.25)">−</button>
+        <b style="min-width:52px;text-align:center">${T.rd.toFixed(2)}%</b><button class="eab" style="font-size:var(--fs-xs);padding:2px 7px" onclick="techSetRD(0.25)">+</button></div>
+        <div style="font-size:var(--fs-xs);color:var(--text3)">of GDP · ${techRDCostDaily(p)>0?`${fmtShort(techRDCostDaily(p)*365)}/yr extra`:'baseline'}</div></div></div>
+    <div style="font-size:var(--fs-xs);color:var(--text3);margin-top:5px;line-height:1.45">Output grows with GDP, the R&amp;D budget, education, research centres and universities (Education ministry)${spaceCount(p,'station')?', and your space station':''}.</div>
+    ${cur?`<div style="margin-top:7px"><div style="display:flex;justify-content:space-between;font-size:var(--fs-sm)"><b>${cur.ico} ${cur.n}</b><span style="color:var(--gold)">${fmtNum(Math.floor(T.prog))}/${fmtNum(cur.cost)} · ${eta>=365?`${(eta/365).toFixed(1)} years`:`${eta} days`}</span></div>
+      <div style="height:6px;background:var(--bg4);border-radius:3px;margin-top:3px"><div style="height:100%;width:${Math.min(100,T.prog/cur.cost*100)}%;background:var(--gold);border-radius:3px"></div></div></div>`
+      :`<div style="margin-top:7px;font-size:var(--fs-sm);color:var(--gold)">🔬 Labs are idle (work is banked): tap a technology below to research it.</div>`}
+  </div>
+  ${branches}
+  <div class="sec" style="margin-top:10px">🚀 Space Programme</div>
+  <div style="${box}">
+    <div style="font-size:var(--fs-xs);color:var(--text3);margin-bottom:4px;line-height:1.45">${infraCount(p,'spaceport')>0?`🚀 ${infraCount(p,'spaceport')} spaceport${infraCount(p,'spaceport')>1?'s':''}`:'No spaceport yet (needed for crewed missions; build one in the Transport ministry)'} · prices ${disc<1?`−${Math.round((1-disc)*100)}% (${[techFx(p,'space')?'reusable rockets':'',stockStake(p,'SPACEX')>=0.5?'you control SpaceX':''].filter(Boolean).join(', ')})`:'full price'}${firsts?` · Firsts: ${firsts}`:''}</div>
+    ${proj?`<div style="margin-bottom:6px">${proj}</div>`:''}${sp}</div>
+  <div style="${box}">
+    <div style="font-weight:700">🎯 Anti-satellite strike</div>
+    <div style="font-size:var(--fs-xs);color:var(--text3);margin:3px 0 5px;line-height:1.4">Blind a rival: destroy a third of their satellites and cut their war strength 10% for a year. Needs a spy satellite. The debris angers every space power.</div>
+    <div style="display:flex;gap:5px"><select id="asat-t" onchange="G._asatSel=+this.value" style="flex:1;background:var(--bg4);border:1px solid var(--border2);color:var(--text);padding:3px 5px;border-radius:3px;font-size:var(--fs-sm)">${targets.map(c=>`<option value="${c.id}" ${G._asatSel===c.id?'selected':''}>${c.flag} ${c.name} · ${c.sats??SAT_2010[c.abbr]} satellites${(c.blindUntil||0)>G.totalDays?' · blinded':''}</option>`).join('')}</select>
+      <button class="eab" style="font-size:var(--fs-xs)" onclick="asatStrike(document.getElementById('asat-t').value)">🎯 Fire · ${fmtShort(ASAT_COST)}</button></div></div>`;
+}
+
+POL_GUARD.push('techPick','techSetRD','spaceStart','spaceCancel','asatStrike');
 // Weekly war simulation + AI peace-seeking
 function tickWars(){ const g=tickWarsGen(); while(!g.next().done){} }
 function* tickWarsGen(){
@@ -21377,7 +21599,7 @@ const SAVE_SLOTS = ['auto','slot1','slot2','slot3'];
 const SAVE_SLOT_NAME = { auto:'Autosave', slot1:'Slot 1', slot2:'Slot 2', slot3:'Slot 3' };
 const LS_PREFIX = 'dominion_save_';
 const CLOUD_CHUNK = 180000;                         // chars per cloud document (cap is 256 KiB)
-const G_SAVE_KEYS = ['econ','unBlocks','sport','unActive','climateAccord','year','month','day','totalDays','wars','trades','market','foodPriceMultiplier','unResolutions','unHistory','unLastProposal','worldGdp0',
+const G_SAVE_KEYS = ['econ','space','unBlocks','sport','unActive','climateAccord','year','month','day','totalDays','wars','trades','market','foodPriceMultiplier','unResolutions','unHistory','unLastProposal','worldGdp0',
   'imfLoans','playerLoans','aiLoanRequests','un','customDissolved','customInvites','coalitions','coalitionApps','markets',
   'goodsMarket','monthStart','autoPauseMonthly','_budgetPeriod','intelTargetId','playerTitle','ceasefires','_rivalsV186'];
 const COUNTRY_SKIP = new Set(['_ports','_bud','_budDay','_pv','_pvV','_infraFx','_infraFxDay','_iv','_ivDay']);           // rebuilt on demand
@@ -21715,7 +21937,7 @@ function mobKpis(name, p){
   return '';
 }
 const MOB_PANE = { renderNation:'nation', renderGoods:'goods', renderMilitary:'military', renderDiplo:'diplo', renderFinance:'finance', renderTrade:'trade',
-                   renderGovPanelInline:'govern', renderResources:'resources', renderUN:'un', renderIntel:'intel', renderCoalitions:'coal', renderResearch:'research' };
+                   renderGovPanelInline:'govern', renderTech:'tech', renderResources:'resources', renderUN:'un', renderIntel:'intel', renderCoalitions:'coal', renderResearch:'research' };
 function mobileDecorate(name){
   if(!isMob() || !G.player) return;
   const pane=document.getElementById('lp-'+MOB_PANE[name]); if(!pane) return;
@@ -21730,7 +21952,7 @@ function mobileDecorate(name){
 }
 
 // ── 4. launcher ──
-const MOB_SECTIONS=[['nation','🏛️','STATE'],['govern','⚖️','GOVERN'],['goods','💰','ECONOMY'],['resources','⚙️','INDUSTRY'],['trade','📦','TRADE'],['military','⚔️','DEFENSE'],
+const MOB_SECTIONS=[['nation','🏛️','STATE'],['govern','⚖️','GOVERN'],['goods','💰','ECONOMY'],['resources','⚙️','INDUSTRY'],['trade','📦','TRADE'],['military','⚔️','DEFENSE'],['tech','🔬','SCIENCE'],
   ['diplo','🌐','FOREIGN'],['research','📈','BOI'],['un','🕊️','UN'],['coal','🤝','BLOCS'],['intel','🕵️','INTEL'],['finance','🏦','FINANCE']];
 function mobBadges(p){
   const B={}, set=(k,t,c='')=>B[k]=[t,c];
@@ -21976,7 +22198,7 @@ document.addEventListener('DOMContentLoaded', mobileSetup);
 // ═══ ANDROID APP: version stamp and self-update ═══
 // The same page runs on claude.ai and inside the Android app (window.AtlasApp). In the app it checks the
 // update server on start (and from the menu), downloads a newer game file and offers to restart into it.
-const ATLAS_BUILD = 226;
+const ATLAS_BUILD = 227;
 // ── PC / Mac app: the game's own website (GitHub Pages) installs as a desktop app from Chrome or Edge ──
 const IS_WEBAPP = /\.github\.io$/i.test(location.hostname);
 const IS_INSTALLED = (()=>{ try{ return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches; }catch(e){ return false; } })();

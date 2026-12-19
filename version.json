@@ -1,7 +1,7 @@
 {
-  "version": 226,
+  "version": 227,
   "file": "index.html",
   "minApp": 1,
   "apk": "https://github.com/IronMuttz/Project-A.T.L.A.S/raw/main/ATLAS.apk",
-  "notes": "Economy: a central bank in the Finance tab. Inflation now moves for real: your interest rate, old inflation habits, printing money, deficits, oil prices, the currency and the world economy all push it. Make the bank independent (markets trust it) or take control to set rates and print money yourself. High inflation costs approval; tight money slows growth; cheap money can inflate an asset bubble that bursts. Inflation slowly eats idle cash above 5% of GDP in the treasury, so invest it or move it to the State Bank. A world business cycle runs through recoveries, expansions, booms, bubbles, slowdowns, recessions and crashes, moving growth everywhere, oil prices and stock markets. When a recession or crash hits you choose: stimulus, rate cuts, austerity or ride it out."
+  "notes": "Science: a new SCIENCE tab. A research tree of 26 technologies from 2010 to 2050 across Digital, AI, Military, Energy, Biotech and Space, each opening in its real era (5G from 2019, generative AI 2022, quantum 2032, fusion 2042) with lasting bonuses: growth, industry, trade, military, happiness, intel success, hypersonic ICBMs that slip past missile defences and laser air defence. Research speed comes from GDP, your R&D budget (0.5-5% of GDP), education, research centres and universities. Space programme: communications and spy satellites, a navigation constellation, a space station, crewed Moon and Mars landings, a Moon base and a Mars colony, with real prestige and a space race against the USA, China and India (being first doubles the reward). Reusable rockets and controlling SpaceX cut costs. Anti-satellite strikes blind a rival's forces for a year, at a diplomatic price."
 }
