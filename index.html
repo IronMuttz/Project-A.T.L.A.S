@@ -15463,7 +15463,7 @@ function renderFiscalStrip(c){
   const F = c.fiscal; if(!F) return '';
   const bal = fiscalBalancePct(c);
   const cell = (l,v,col) => `<div style="flex:1;text-align:center;"><div style="font-size:var(--fs-xs);color:var(--text3);">${l}</div><b style="font-size:var(--fs-sm);color:${col};">${v}</b></div>`;
-  const B = c._budget || (()=>{ const b=computeBudget(c); return c._budget={inc:b.totalIncome, exp:b.totalExpenses}; })();
+  const B = (()=>{ const b=computeBudget(c); return {inc:b.totalIncome, exp:b.totalExpenses}; })();   // live every redraw (AI budgets are cached per day)
   const net = B.inc-B.exp;
   return `<div style="display:flex;gap:4px;background:var(--bg4);border:1px solid var(--border2);border-radius:3px;padding:5px 4px;margin-bottom:4px;">
     ${cell('Income', fmtShort(B.inc*365)+'/yr', 'var(--green)')}
@@ -21602,7 +21602,7 @@ const CLOUD_CHUNK = 180000;                         // chars per cloud document 
 const G_SAVE_KEYS = ['econ','space','unBlocks','sport','unActive','climateAccord','year','month','day','totalDays','wars','trades','market','foodPriceMultiplier','unResolutions','unHistory','unLastProposal','worldGdp0',
   'imfLoans','playerLoans','aiLoanRequests','un','customDissolved','customInvites','coalitions','coalitionApps','markets',
   'goodsMarket','monthStart','autoPauseMonthly','_budgetPeriod','intelTargetId','playerTitle','ceasefires','_rivalsV186'];
-const COUNTRY_SKIP = new Set(['_ports','_bud','_budDay','_pv','_pvV','_infraFx','_infraFxDay','_iv','_ivDay']);           // rebuilt on demand
+const COUNTRY_SKIP = new Set(['_ports','_bud','_budDay','_budget','_pv','_pvV','_infraFx','_infraFxDay','_iv','_ivDay']);           // rebuilt on demand
 
 // ═══ A.T.L.A.S ACCOUNTS — username + password, saves kept in the cloud (Supabase) so a game moves
 //     between phone, PC and browser. The game only calls the atlas_* database functions (see cloud/atlas-cloud.sql). ═══
@@ -22198,7 +22198,7 @@ document.addEventListener('DOMContentLoaded', mobileSetup);
 // ═══ ANDROID APP: version stamp and self-update ═══
 // The same page runs on claude.ai and inside the Android app (window.AtlasApp). In the app it checks the
 // update server on start (and from the menu), downloads a newer game file and offers to restart into it.
-const ATLAS_BUILD = 227;
+const ATLAS_BUILD = 228;
 // ── PC / Mac app: the game's own website (GitHub Pages) installs as a desktop app from Chrome or Edge ──
 const IS_WEBAPP = /\.github\.io$/i.test(location.hostname);
 const IS_INSTALLED = (()=>{ try{ return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches; }catch(e){ return false; } })();

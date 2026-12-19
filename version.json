@@ -1,7 +1,7 @@
 {
-  "version": 227,
+  "version": 228,
   "file": "index.html",
   "minApp": 1,
   "apk": "https://github.com/IronMuttz/Project-A.T.L.A.S/raw/main/ATLAS.apk",
-  "notes": "Science: a new SCIENCE tab. A research tree of 26 technologies from 2010 to 2050 across Digital, AI, Military, Energy, Biotech and Space, each opening in its real era (5G from 2019, generative AI 2022, quantum 2032, fusion 2042) with lasting bonuses: growth, industry, trade, military, happiness, intel success, hypersonic ICBMs that slip past missile defences and laser air defence. Research speed comes from GDP, your R&D budget (0.5-5% of GDP), education, research centres and universities. Space programme: communications and spy satellites, a navigation constellation, a space station, crewed Moon and Mars landings, a Moon base and a Mars colony, with real prestige and a space race against the USA, China and India (being first doubles the reward). Reusable rockets and controlling SpaceX cut costs. Anti-satellite strikes blind a rival's forces for a year, at a diplomatic price."
+  "notes": "Fix: the Income / Spending / Net figures in the national budget strip (and on other countries' panels) now update live instead of staying frozen at their first value."
 }
