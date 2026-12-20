@@ -1,7 +1,7 @@
 {
-  "version": 230,
+  "version": 231,
   "file": "index.html",
   "minApp": 1,
   "apk": "https://github.com/IronMuttz/Project-A.T.L.A.S/raw/main/ATLAS.apk",
-  "notes": "Country news: select any country to see its recent headlines (wars, deals, elections, protests, disasters, your own dealings with it), newest first, with how long ago each happened. The country panel shows the latest 4 (tap Show all for up to 12); the phone country sheet shows the latest 2. Headlines are kept in your save. A new game now also starts with a fresh business cycle and space race."
+  "notes": "Income tax now shapes people's incomes: Population & Income shows take-home pay. Cutting income tax below the 20% everyone starts at raises incomes (20% to 10%: median income +11%, more people in the middle class, more millionaires); raising it lowers them. Lower taxes widen inequality a little. A new line in What Drives Incomes shows the effect."
 }

@@ -2408,18 +2408,20 @@ function incomeDrivers(c){
              + Object.keys(c.nr_fac||{}).reduce((s,k)=>s+(c.nr_fac[k]||0)*(NR_DAILY[k]||0)*(NR_BASE_PRICE[k]||0),0)*365/1e9;      // $B a year
   const laborShare = 0.60 + Math.min(0.12, share*1.5);                       // industrial wages: more of the economy reaches households
   const outBoost = Math.min(0.5, 0.25*outB/Math.max(1,c.gdp));               // wages & profits from that output: up to +50% household income
-  return { gf, nf, mf, pp, jobs, share, outB, laborShare, outBoost, giniCut:Math.min(0.06, share*1.0), growth:c.gdp0 ? c.gdp/c.gdp0-1 : 0 };
+  // Take-home pay: incomes are after income tax, measured against the 20% every country starts with
+  const itax=Math.max(0,Math.min(0.9,(c.incomeTaxRate??20)/100)), takeHome=(1-itax)/(1-0.20), giniTax=(0.20-itax)*0.15;   // cuts help the middle and top most
+  return { gf, nf, mf, pp, jobs, share, outB, laborShare, outBoost, giniCut:Math.min(0.06, share*1.0), growth:c.gdp0 ? c.gdp/c.gdp0-1 : 0, itax, takeHome, giniTax };
 }
 function incomeDist(c){
   const ID=incomeDrivers(c);
-  const mean = Math.max(300, gdppc(c)*1000*ID.laborShare*(1+ID.outBoost)*pppFactor(c));   // household income per person, $/yr at local prices
+  const mean = Math.max(300, gdppc(c)*1000*ID.laborShare*(1+ID.outBoost)*pppFactor(c)*ID.takeHome);   // household take-home income per person, $/yr at local prices
   const soc = infraCount(c,'social'), need=housingNeed(c);
-  let gini = (GINI_2010[c.abbr] ?? GINI_REGION[c.region] ?? 0.38) - eduGain(c)*0.0012 - Math.min(0.05, soc/Math.max(20,need)*0.25) - ID.giniCut;
+  let gini = (GINI_2010[c.abbr] ?? GINI_REGION[c.region] ?? 0.38) - eduGain(c)*0.0012 - Math.min(0.05, soc/Math.max(20,need)*0.25) - ID.giniCut + ID.giniTax;
   gini = Math.max(0.22, Math.min(0.65, gini));
   const sig = Math.SQRT2*_ninv((gini+1)/2), mu = Math.log(mean) - sig*sig/2;
   const cdf = x => x<=0 ? 0 : x===Infinity ? 1 : _ncdf((Math.log(x)-mu)/sig);
   const bands = INCOME_BANDS.map(b=>{ const sh=Math.max(0, cdf(b.hi)-cdf(b.lo)); return { ...b, share:sh, people:sh*c.pop*1e6 }; });
-  const adults=c.pop*1e6*0.68, hnwi=Math.round(Math.min(adults*0.08, adults*0.04*Math.pow(gdppc(c)/50,1.8)*(1+ID.outBoost*2)*(1+ID.share*3)));   // industry makes owners rich too
+  const adults=c.pop*1e6*0.68, hnwi=Math.round(Math.min(adults*0.08, adults*0.04*Math.pow(gdppc(c)/50,1.8)*(1+ID.outBoost*2)*(1+ID.share*3)*ID.takeHome*ID.takeHome));   // industry makes owners rich too; low taxes help them keep it
   const mil=Math.round(Object.entries(MIL_CREW).reduce((s,[k,v])=>s+(c.mil_units?.[k]||0)*v,0));
   return { mean, median:Math.exp(mu), gini, sig, mu, bands, hnwi, mil, drv:ID };
 }
@@ -2445,7 +2447,8 @@ function realmIncomeDist(c){
   const S=k=>parts.reduce((a,x)=>a+(x.D.drv[k]||0),0), W=k=>parts.reduce((a,x)=>a+(x.D.drv[k]||0)*x.n,0)/N;
   const g0=ts.reduce((a,t)=>a+(t.gdp0||t.gdp||0),0);
   const drv={ gf:S('gf'), nf:S('nf'), mf:S('mf'), pp:S('pp'), jobs:S('jobs'), outB:S('outB'), share:Math.min(1,S('jobs')/Math.max(1,N*0.45)),
-              laborShare:W('laborShare'), outBoost:W('outBoost'), giniCut:W('giniCut'), growth: g0>0 ? realmGDP(c)/g0-1 : 0 };
+              laborShare:W('laborShare'), outBoost:W('outBoost'), giniCut:W('giniCut'), growth: g0>0 ? realmGDP(c)/g0-1 : 0,
+              itax:parts[0].D.drv.itax, takeHome:W('takeHome'), giniTax:W('giniTax') };
   const own=parts[0].D;
   return { mean, median, gini, sig:own.sig, mu:own.mu, bands, hnwi:parts.reduce((a,x)=>a+(x.D.hnwi||0),0), mil:parts.reduce((a,x)=>a+(x.D.mil||0),0),
            drv, dens, parts, realm:true, N, lands:ts.length-1, gdppc:realmGDP(c)/Math.max(0.001,N/1e6),
@@ -2500,6 +2503,7 @@ function renderPopIncome(c){
         <span style="color:var(--text2)">🏭 Industrial jobs <span style="color:var(--text3)">(${fmtNum(d.gf)} factories, ${fmtNum(d.nf)} mines, ${fmtNum(d.mf)} arms works, ${fmtNum(d.pp)} plants)</span></span><b style="color:var(--text)">${fmtPeople(d.jobs)} · ${(d.share*100).toFixed(1)}% of workers</b>
         <span style="color:var(--text2)">💼 Wages' share of the economy</span><b style="color:${d.laborShare>0.6005?'var(--green)':'var(--text)'}">${Math.round(d.laborShare*100)}%${d.laborShare>0.6005?` (+${((d.laborShare-0.6)*100).toFixed(1)})`:''}</b>
         <span style="color:var(--text2)">⚙️ Industrial output <span style="color:var(--text3)">(${fmtShort(d.outB)}/yr)</span></span><b style="color:${d.outBoost>=0.005?'var(--green)':'var(--text)'}">+${(d.outBoost*100).toFixed(1)}% incomes</b>
+        <span style="color:var(--text2)">🧾 Income tax <span style="color:var(--text3)">(${Math.round((d.itax??0.2)*100)}%, everyone starts at 20%)</span></span><b style="color:${(d.takeHome??1)>1.0005?'var(--green)':(d.takeHome??1)<0.9995?'var(--red2)':'var(--text)'}">${(d.takeHome??1)>=1?'+':'−'}${Math.abs(((d.takeHome??1)-1)*100).toFixed(1)}% take-home</b>
         <span style="color:var(--text3);grid-column:1/-1">Build factories, mines and plants to add jobs and output: incomes rise and the middle class grows${d.giniCut>=0.005?` (inequality −${d.giniCut.toFixed(2)} so far)`:''}.</span>
       </div>`; })()}
     <div style="position:relative;height:14px;border-radius:4px;overflow:hidden;background:var(--bg4);margin-bottom:6px;">${bar}</div>
@@ -22280,7 +22284,7 @@ document.addEventListener('DOMContentLoaded', mobileSetup);
 // ═══ ANDROID APP: version stamp and self-update ═══
 // The same page runs on claude.ai and inside the Android app (window.AtlasApp). In the app it checks the
 // update server on start (and from the menu), downloads a newer game file and offers to restart into it.
-const ATLAS_BUILD = 230;
+const ATLAS_BUILD = 231;
 // ── PC / Mac app: the game's own website (GitHub Pages) installs as a desktop app from Chrome or Edge ──
 const IS_WEBAPP = /\.github\.io$/i.test(location.hostname);
 const IS_INSTALLED = (()=>{ try{ return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches; }catch(e){ return false; } })();
