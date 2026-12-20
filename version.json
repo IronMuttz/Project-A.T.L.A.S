@@ -1,7 +1,7 @@
 {
-  "version": 231,
+  "version": 232,
   "file": "index.html",
   "minApp": 1,
   "apk": "https://github.com/IronMuttz/Project-A.T.L.A.S/raw/main/ATLAS.apk",
-  "notes": "Income tax now shapes people's incomes: Population & Income shows take-home pay. Cutting income tax below the 20% everyone starts at raises incomes (20% to 10%: median income +11%, more people in the middle class, more millionaires); raising it lowers them. Lower taxes widen inequality a little. A new line in What Drives Incomes shows the effect."
+  "notes": "Trade convoys now sail on their own schedules: each trade link's first convoy leaves on the day the link forms (embassy plus open route), then every 7 days on that cycle. Links you already had are spread across the week, so ships no longer all leave together. A link that breaks and re-forms starts a new cycle."
 }

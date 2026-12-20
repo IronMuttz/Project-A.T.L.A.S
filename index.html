@@ -10029,6 +10029,7 @@ function processDailyExports(p){
     const d = p.diplomacy?.[ct.abbr];
     return d?.embassyStatus==='active' && p.trades.has(ct.id) && !tradeBlocked(p,ct) && !ct.annexedBy;   // embassy + open trade route
   });
+  tradeLinkDays(p, partners);
   if(partners.length===0) return;
 
 
@@ -10155,14 +10156,12 @@ function queueShipments(p, partners, revenue, byPartner){
     L.share = shares[i]; L.cost += emb; L.dayCost = (L.dayCost||0) + emb;
     p.loading[ct.id] = (p.loading[ct.id]||0) + revenue*shares[i] + (byPartner?.[ct.id]||0);
   });
-  if(G.totalDays % SHIP_BATCH_DAYS === 0){
-    Object.entries(p.loading).forEach(([id,val])=>{
-      const ct=CTRY[+id]; if(!ct || val<=0) return;
-      const days=tradeTravelDays(p,ct);
-      p.shipments.push({ to:ct.id, value:val, depart:G.totalDays, arrive:G.totalDays+days, days });
-    });
-    p.loading={};
-  }
+  Object.entries(p.loading).forEach(([id,val])=>{
+    const ct=CTRY[+id]; if(!ct){ delete p.loading[id]; return; }
+    if(G.totalDays % SHIP_BATCH_DAYS !== tradePhase(p,ct)) return;   // not this partner's sailing day yet
+    if(val>0){ const days=tradeTravelDays(p,ct); p.shipments.push({ to:ct.id, value:val, depart:G.totalDays, arrive:G.totalDays+days, days }); }
+    delete p.loading[id];
+  });
 }
 function tickShipments(p){
   // Close out yesterday for each partner: 30-day average P/L, then start a fresh day
@@ -10192,6 +10191,15 @@ function tickShipments(p){
   p.totalExportRevenue = delivered;
   p.exportRevAvg = (p.exportRevAvg||0)*29/30 + delivered/30;   // smoothed for the budget (convoys arrive in lumps)
 }
+// Each trade link sails on its own weekly cycle, counted from the day the link formed (embassy + open route);
+// a link that breaks and re-forms starts a new cycle. Links that existed when this began get spread-out days.
+function tradeLinkDays(p, partners){
+  const TS=p.tradeSince||(p.tradeSince={}), early=!TS._on || G.totalDays<=1, ids=new Set(partners.map(ct=>ct.id));
+  partners.forEach(ct=>{ if(TS[ct.id]==null) TS[ct.id] = early ? -1-(lvHash(ct.abbr)%SHIP_BATCH_DAYS) : G.totalDays; });
+  Object.keys(TS).forEach(k=>{ if(k[0]!=='_' && !ids.has(+k)) delete TS[k]; });
+  TS._on=1;
+}
+function tradePhase(p, ct){ const v=p.tradeSince?.[ct.id]; return v==null ? G.totalDays%SHIP_BATCH_DAYS : v<0 ? -1-v : v%SHIP_BATCH_DAYS; }
 function shipmentsTo(p, id){ return (p.shipments||[]).filter(s=>s.to===id); }
 
 // Per-partner trade P/L. Exports are split across embassy partners by a gravity
@@ -22284,7 +22292,7 @@ document.addEventListener('DOMContentLoaded', mobileSetup);
 // ═══ ANDROID APP: version stamp and self-update ═══
 // The same page runs on claude.ai and inside the Android app (window.AtlasApp). In the app it checks the
 // update server on start (and from the menu), downloads a newer game file and offers to restart into it.
-const ATLAS_BUILD = 231;
+const ATLAS_BUILD = 232;
 // ── PC / Mac app: the game's own website (GitHub Pages) installs as a desktop app from Chrome or Edge ──
 const IS_WEBAPP = /\.github\.io$/i.test(location.hostname);
 const IS_INSTALLED = (()=>{ try{ return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches; }catch(e){ return false; } })();
