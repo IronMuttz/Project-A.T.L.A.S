@@ -1,7 +1,7 @@
 {
-  "version": 234,
+  "version": 235,
   "file": "index.html",
   "minApp": 1,
   "apk": "https://github.com/IronMuttz/Project-A.T.L.A.S/raw/main/ATLAS.apk",
-  "notes": "New look: modern frosted-glass panels in neutral dark, softer colours, rounded cards and cleaner headings. One matching set of line icons replaces the emoji everywhere, including on the map. The 13 tabs are now in four groups (Nation, Economy, World, Security), and each group reopens the page you last used. The top bar names each resource on wide screens and dims the ones you don't have. Other interface colours are still in Settings."
+  "notes": "All three map styles redone. Political is now a proper atlas: every country has its own colour, with mountains, rivers, lakes and sea depth underneath. Satellite is brighter, with green summer forests instead of snow over Russia and Canada. Radar has real terrain, true range rings around your capital and a latitude/longitude scale; enemies show as red diamonds and allies as circles. On every style your land, allies and enemies glow inward from their borders, and seas and oceans are named. The map button now opens a picker with previews."
 }
