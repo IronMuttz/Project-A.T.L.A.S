@@ -1830,7 +1830,7 @@ body.mob .uip-slider{ background-size:100% 6px !important; background-repeat:no-
       <button class="tbbtn" id="tb-bell" onclick="mobOpenNews()" title="News" aria-label="News">🔔<span class="mbadge" id="tb-bell-n"></span></button>
       <button class="tbbtn" onclick="toggleMenu()" title="Menu">☰</button>
       <button class="tbbtn" id="fs-btn" onclick="toggleFullscreen()" title="Full screen" aria-label="Full screen">⛶</button>
-      <button class="tbbtn" onclick="toggleUIPanel()" title="Customize UI size">⚙️</button>
+      <button class="tbbtn" onclick="toggleUIPanel()" title="Settings" aria-label="Settings">⚙️</button>
     </div>
   </div>
 
@@ -1976,7 +1976,8 @@ body.mob .uip-slider{ background-size:100% 6px !important; background-repeat:no-
       <button class="ombt cnt" onclick="saveGame('slot1');closeOv('menuov')">💾 Quick Save (Slot 1)</button>
       <button class="ombt cnt" onclick="openSaveModal()">📂 Save / Load…</button>
       <button class="ombt cnt" id="menu-acct" hidden onclick="closeOv('menuov');openAccount()">☁️ Sign in for cloud saves</button>
-      <button class="ombt cnt" onclick="closeOv('menuov');showStartTips(true)">💡 Leader's briefing</button>
+      <button class="ombt cnt" onclick="toggleMenu();toggleUIPanel()">⚙️ Settings and colours</button>
+    <button class="ombt cnt" onclick="closeOv('menuov');showStartTips(true)">💡 Leader's briefing</button>
       <button class="ombt cnt" onclick="mreset();closeOv('menuov')">🗺️ Reset Map</button>
       <button class="ombt cnt" id="menu-mapstyle" onclick="toggleTerrain()">🗺️ Map style: Political</button>
       <button class="ombt cnt" id="menu-warfx" onclick="toggleWarFx()">💥 War effects: On</button>
@@ -22967,7 +22968,7 @@ function renderLauncher(){
   const fsOk=!!(document.fullscreenEnabled||document.webkitFullscreenEnabled);
   const tiles=MOB_SECTIONS.map(([k,ico,l])=>`<button class="mtile" onclick="mobGo('${k}')">${B[k]?`<em class="${B[k][1]}">${B[k][0]}</em>`:''}<i>${ico}</i><span>${l}</span></button>`).join('');
   const sys=[['news','📰','NEWS',"mobOpenNews()"],['save','💾','SAVE / LOAD',"openSaveModal()"],['terrain',(MAP_STYLES[G.mapStyle]||MAP_STYLES.political).ico,'MAP: '+(MAP_STYLES[G.mapStyle]||MAP_STYLES.political).name.toUpperCase(),"toggleTerrain();renderLauncher()",G.mapStyle!=='political'],
-             ['auto','📅','AUTO-PAUSE',"toggleAutoPauseMonthly();renderLauncher()",G.autoPauseMonthly],['fx','💥','WAR EFFECTS',"toggleWarFx();renderLauncher()",G.warFx],['ui','🔠','TEXT SIZE',"toggleUIPanel()"],
+             ['auto','📅','AUTO-PAUSE',"toggleAutoPauseMonthly();renderLauncher()",G.autoPauseMonthly],['fx','💥','WAR EFFECTS',"toggleWarFx();renderLauncher()",G.warFx],['ui','⚙️','SETTINGS',"toggleUIPanel()"],
              ['brief','💡','BRIEFING',"showStartTips(true)"]].concat(fsOk?[['fs','⛶','FULL SCREEN',"toggleFullscreen()"]]:[])
     .map(([k,ico,l,fn,on])=>`<button class="mtile sys${on?' on':''}" data-act="${k}" onclick="${fn}"><i>${ico}</i><span>${l}</span></button>`).join('');
   const al=A.length ? A.map(a=>`<button class="ml-al ${a.lvl}" onclick="mobGo('${a.tab}')"><i>${a.ico}</i><span>${a.t}<small>${a.s}</small></span><b>›</b></button>`).join('')
@@ -23193,7 +23194,7 @@ document.addEventListener('DOMContentLoaded', mobileSetup);
 // ═══ ANDROID APP: version stamp and self-update ═══
 // The same page runs on claude.ai and inside the Android app (window.AtlasApp). In the app it checks the
 // update server on start (and from the menu), downloads a newer game file and offers to restart into it.
-const ATLAS_BUILD = 242;
+const ATLAS_BUILD = 243;
 // ── PC / Mac app: the game's own website (GitHub Pages) installs as a desktop app from Chrome or Edge ──
 const IS_WEBAPP = /\.github\.io$/i.test(location.hostname);
 const IS_INSTALLED = (()=>{ try{ return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches; }catch(e){ return false; } })();
@@ -25079,7 +25080,7 @@ const WORLD_ATLAS_TOPO={"type":"Topology","bbox":[-180,-83.14178635755107,180,83
 </script>
 <!-- UI SIZE CUSTOMIZER -->
 <div id="ui-panel">
-  <div class="uip-title">⚙️ UI Scale <button onclick="toggleUIPanel()" style="background:none;border:none;color:var(--text3);font-size:var(--fs-md);cursor:pointer;padding:0;">✕</button></div>
+  <div class="uip-title">⚙️ Settings <button onclick="toggleUIPanel()" style="background:none;border:none;color:var(--text3);font-size:var(--fs-md);cursor:pointer;padding:0;">✕</button></div>
   <div class="uip-row">
     <div class="uip-label">Font Scale <span id="uip-font-val">139%</span></div>
     <input type="range" class="uip-slider" id="uip-font" min="70" max="150" value="139"
