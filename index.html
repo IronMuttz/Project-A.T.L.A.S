@@ -1730,6 +1730,15 @@ body.radar #mc-terrain{ box-shadow:none; border-color:rgba(255,255,255,.3); colo
 .ck-list{ display:flex; flex-direction:column; gap:4px; margin-bottom:8px; } .ck-list button{ all:unset; box-sizing:border-box; cursor:pointer; display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:9px; background:var(--bg3); } .ck-list button:hover{ background:rgba(255,255,255,.08); }
 .ck-list span{ flex:1; min-width:0; } .ck-list b{ display:block; font-size:14px; font-weight:600; color:var(--text); } .ck-list small{ font-size:12.5px; color:var(--text3); } .ck-list em{ font-style:normal; font-size:13px; font-weight:600; white-space:nowrap; }
 </style>
+<style>
+.ck-chips button.on2{ background:#fff; color:#0c0f14; } .bs-sel{ width:100%; margin-top:8px; padding:9px 10px; border-radius:10px; background:rgba(255,255,255,.06); color:var(--text); border:1px solid rgba(255,255,255,.12); font:500 14px 'IBM Plex Sans Condensed',sans-serif; } .bs-sel option{ background:#1a1f28; }
+.hud-modal.pc{ width:560px; } .ck-chips button small{ opacity:.65; font-weight:500; } .ck-chips button[disabled]{ opacity:.45; cursor:default; }
+.pc-who{ display:flex; gap:12px; margin:10px 0; align-items:flex-start; } .pc-av{ width:64px; height:64px; border-radius:14px; overflow:hidden; background:rgba(255,255,255,.06); flex:none; } .pc-av svg{ width:100%; height:100%; display:block; }
+.pc-who b{ font-size:15px; } .pc-who small{ display:block; font-size:13px; color:var(--text3); } .pc-who small b{ font-size:13px; } .pc-who p{ margin:7px 0 8px; font-size:15px; line-height:1.4; color:var(--text); } .pc-who p.ok{ color:var(--green); }
+.pc-bar{ position:relative; height:8px; border-radius:4px; background:rgba(255,255,255,.08); } .pc-bar i{ position:absolute; left:0; top:0; bottom:0; border-radius:4px; transition:width .25s; } .pc-bar u{ position:absolute; left:60%; top:-3px; bottom:-3px; width:2px; background:#fff; }
+.pc-f{ display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; padding:14px 0 16px; position:sticky; bottom:-18px; background:linear-gradient(transparent,#171b23 32%); } .pc-f .hud-btn{ flex:1; }
+.bl-p{ display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; } .bl-p span{ font-size:12px; padding:2px 8px; border-radius:8px; background:rgba(255,255,255,.06); color:var(--text2); } .bl-p span.on{ background:rgba(90,200,140,.16); color:#a9e8c4; }
+</style>
 </head>
 <body>
 
@@ -5995,7 +6004,7 @@ function computeBudgetFresh(p){
   const embHosts = p.diplomacy ? Object.entries(p.diplomacy).filter(([,d])=>d.embassyStatus==='active').map(([a])=>CLIST.find(x=>x.abbr===a)).filter(Boolean) : [];
   const embCount = embHosts.length;
   const embCost  = embHosts.reduce((s,h)=>s+R.embassyDaily+R.embassyPerTrillion*(h.gdp/1000),0)/B;
-  const deployedRaw = [...(p.deployedTroops||[]), ...(p.expeditions||[]), ...(isP?ckForces(p):[])].reduce((s,dt)=>s+Object.entries(dt.units||{}).reduce((a,[k,n])=>a+n*(MIL_UPKEEP_PER_UNIT[k]||0)*vetUpkeep(p,k),0),0);
+  const deployedRaw = [...(p.deployedTroops||[]), ...(p.expeditions||[]), ...(isP?ckForces(p):[]), ...(isP?bsForces():[])].reduce((s,dt)=>s+Object.entries(dt.units||{}).reduce((a,[k,n])=>a+n*(MIL_UPKEEP_PER_UNIT[k]||0)*vetUpkeep(p,k),0),0);
   const pop0 = p.fiscal?.pop0 || p.pop || 1;
   const warCount = p.wars?.size || 0;
 
@@ -6007,6 +6016,7 @@ function computeBudgetFresh(p){
     resources:     p.gdp * (p.fiscal?.resRevPct||0) / 100 / 365,   // state oil/mineral revenue
     domesticSales: flow.domesticSales || 0,                          // state-enterprise goods bought by citizens
     straits:       isP ? ckIncome(p) : 0,                            // tolls at straits and canals you hold
+    foreignBases:  isP ? bsGuestDaily() : 0,                       // rent for foreign bases on your soil
     bondCoupons:   isP ? bondCouponIncome(p) : 0,                    // interest on foreign bonds you hold
     tourism:       isP ? tourismLevyDaily(p) : 0,                    // levy on tourism growth since 2010
     exports:       (p.exportRevAvg ?? p.totalExportRevenue) || 0,   // deliveries, 30-day average (paid on arrival)
@@ -6027,6 +6037,7 @@ function computeBudgetFresh(p){
     salaries:     Object.values(p.ministries||{}).reduce((s,m)=>s+(R.salaryByTier[m?.tier]||0),0) / B * (isP && imfActive(p) ? IMF_COND.salary : 1),
     eventDebt:    eventDebtDaily(p),                       // crisis liability instalments
     intelAgents:  isP ? embedCostDaily(p) : 0,             // embedded spies abroad
+    bases:        isP ? bsCostDaily() : 0,                 // rent and upkeep of bases abroad
     ambassadors:  isP ? ambassadorCostDaily(p) : 0,        // ambassadors posted abroad
     milFactories: isP ? (p.mil_fac||0)*MIL_FAC_UPKEEP : 0,    // military production lines
     nuclear:      nukeUpkeepDaily(p) + abmUpkeepDaily(p),
@@ -7753,7 +7764,7 @@ function startGame(){
   }
   const btn = document.getElementById('sbtn');
   if(btn){ btn.textContent = 'Take command'; btn.disabled=false; }
-  G.player=p; if(!G._loadingSave){ G.choke={}; G.chokeFleets=[]; G.chokeOil=0; G.chokeGas=0; G._ckSig=null; G._ckLive=[]; }
+  G.player=p; if(!G._loadingSave){ G.bases=[]; G.guests=[]; G.hostOffer=null; G.baseTried={}; G.pows={}; G.choke={}; G.chokeFleets=[]; G.chokeOil=0; G.chokeGas=0; G._ckSig=null; G._ckLive=[]; }
   G.playerTitle = document.getElementById('title-pick-intro')?.value || prefTitle() || 'Commander';
   if(!G._loadingSave) setTimeout(()=>atlasLinkUp('start'), 700);   // the start screen already said good morning: now the line comes up
   document.getElementById('intro').style.display='none';
@@ -8790,6 +8801,247 @@ function rtLandPts(path, start, end){
   pts.push(goal);
   return pts;
 }
+// ══ OVERSEAS BASES (v240) ══ Lease ground from a friendly country, build a port, airfield or barracks there and station
+// forces. Attacks can start from a base instead of from home, fleets reach nearby straits sooner, and troops help
+// defend the host. Hosts can raise the rent or ask you to leave; other powers may ask for a base on your soil.
+const BASE_FAC={
+  navy:{ n:'Naval port', ico:'⚓', cost:1.5, days:60, u:['submarines','carrier_fleets'], d:`Fleets here reach straits within 3,000 km first, and help you hold them.` },
+  air: { n:'Airfield', ico:'✈️', cost:1.0, days:45, u:['fighters','bombers'], d:`Air cover: your attacks on countries within 2,500 km are 10% stronger while aircraft are here.` },
+  army:{ n:'Barracks', ico:'🪖', cost:0.5, days:30, u:['ground_troops','artillery','mechanized_vehicles'], d:`Troops here fight beside the host if it is attacked.` }
+};
+const BASE_UNITS={ ground_troops:['🪖','Ground Troops'], artillery:['💣','Artillery'], mechanized_vehicles:['🚒','Mechanized'], fighters:['✈️','Fighters'], bombers:['💥','Bombers'], submarines:['🐋','Submarines'], carrier_fleets:['🚢','Carriers'] };
+const BASE_RETRY=120, BASE_STRAIT_KM=3000, BASE_AIR_KM=2500;
+const bsList=()=>G.bases||(G.bases=[]);
+const bsAt=id=>bsList().find(b=>b.host===id);
+const bsKm=(a,b)=>rtKm([a.lon,a.lat],[b.lon,b.lat]);
+const bsMine=c=>c?.annexedBy===G.player?.abbr;
+const bsReady=(b,f)=>b.fac[f]!=null && b.fac[f]<=G.totalDays && !((b.hit||0)>G.totalDays);
+const bsCount=u=>Object.values(u||{}).reduce((s,n)=>s+(n||0),0);
+function bsUnitsText(u){ const L=Object.entries(u||{}).filter(([,n])=>n>0); return L.length?L.map(([k,n])=>`${fmtNum(n)} ${BASE_UNITS[k][1].toLowerCase()}`).join(', '):'none'; }
+function bsRent(c){ const p=G.player; if(bsMine(c)) return 0; const rel=(c.rels[p.id]??50); return Math.round(Math.max(.02,Math.min(2.5,c.gdp*.0014*(1.7-rel/100)))*1000)/1000; }
+function bsFactors(c){
+  const p=G.player, f=[]; if(bsMine(c)) return [[9,'it is your territory']]; if(c.vassalOf===p.abbr) return [[9,'they are your vassal']];
+  const rel=(c.rels[p.id]??50)+trustOf(c)/2; f.push([(rel-58)/45,`relations ${Math.round(c.rels[p.id]??50)}`]);
+  if(p.allies?.has(c.id)) f.push([.25,'you are allies']);
+  if([...c.wars].some(id=>p.wars.has(id))) f.push([.3,'you fight the same enemy']);
+  if((c.mil_strength||0)>(p.mil_strength||0)) f.push([-.25,'they are stronger than you']);
+  if([...(c.allies||[])].some(id=>p.wars.has(id))) f.push([-.35,'you are at war with their ally']);
+  if((p.infamy||0)>25) f.push([-Math.min(.4,p.infamy/150),'your reputation for conquest']);
+  return f;
+}
+function bsChance(c){ const s=bsFactors(c).reduce((a,x)=>a+x[0],0); return s>5?1:Math.max(0,Math.min(.95,.3+s)); }
+function bsBlock(c){ const p=G.player; if(!c||c===p) return 'Not possible.'; if(c.annexedBy && !bsMine(c)) return `${c.name} is ruled by another country.`; if(c.vassalOf && c.vassalOf!==p.abbr) return `${c.name} answers to another power.`; if(p.wars.has(c.id)) return `You are at war with ${c.name}.`; return ''; }
+function bsLease(id){ const p=G.player, c=CTRY[id]; if(!c||bsAt(id)||bsBlock(c)) return; const T=G.baseTried=G.baseTried||{}, left=(T[id]??-1e9)+BASE_RETRY-G.totalDays; if(left>0) return;
+  if(Math.random()<bsChance(c)){ bsList().push({ host:id, since:G.totalDays, rent:bsRent(c), fac:{}, units:{}, moves:[], asked:G.totalDays });
+    addEv('d','🏕️ Base Agreed',`${c.flag}${c.name} ${bsMine(c)?'has a site ready':'leases you land for a base at '+fmtShort(bsRent(c))+' a year'}. Build a port, airfield or barracks.`,`openBase(${id})`);
+    if(!bsMine(c)){ addWorldEv('i','🏕️ Foreign Base',`${c.name} agrees to host ${p.name}'s forces.`,c.flag,'🏕️');
+      (RT.nbrs?.[c.id]?[...RT.nbrs[c.id]]:[]).forEach(n=>{ const o=CTRY[n]; if(!o||o===p||o.annexedBy) return; if((o.rels[p.id]??50)<50 || (o.rels[c.id]??50)<35) relShift(o,p,-6); }); } }
+  else { T[id]=G.totalDays; addEv('w','🏕️ Base Refused',`${c.flag}${c.name} won't host your forces for now. Better relations help; ask again in ${BASE_RETRY} days.`); }
+  bsRender(); topbarUpdate(); }
+function bsBuild(id,f){ const p=G.player, b=bsAt(id), F=BASE_FAC[f], c=CTRY[id]; if(!b||b.fac[f]!=null||p.treasury<F.cost||(f==='navy'&&c.isLandlocked)) return; p.treasury-=F.cost; b.fac[f]=G.totalDays+F.days; bsRender(); topbarUpdate(); }
+function bsHome(units){ const p=G.player; Object.entries(units||{}).forEach(([k,n])=>{ if(n>0) p.mil_units[k]=(p.mil_units[k]||0)+n; }); calcMilStrength(p); }
+function bsAvail(k){ return availableUnits(G.player,k); }
+function bsSend(id){ const p=G.player, b=bsAt(id), c=CTRY[id]; if(!b) return; const u={}; Object.keys(BASE_UNITS).forEach(k=>{ const n=Math.min(upkVal('bs-'+k),bsAvail(k)); if(n>0) u[k]=n; }); if(!bsCount(u)) return;
+  const days=Math.max(1,troopTravel(p,c,u).days); Object.entries(u).forEach(([k,n])=>{ p.mil_units[k]-=n; }); b.moves.push({ units:u, arrive:G.totalDays+days }); calcMilStrength(p);
+  addEv('i','🏕️ Forces Moving',`${bsUnitsText(u)} reach your base in ${c.name} in ${days} day${days===1?'':'s'}.`,`openBase(${id})`); bsRender(1); topbarUpdate(); }
+function bsRecall(id){ const b=bsAt(id); if(!b||!bsCount(b.units)) return; const c=CTRY[id], days=Math.max(1,troopTravel(G.player,c,b.units).days); b.moves.push({ units:b.units, arrive:G.totalDays+days, out:1 }); b.units={}; addEv('i','🏕️ Coming Home',`Your forces in ${c.name} are home in ${days} day${days===1?'':'s'}.`); bsRender(); }
+function bsEnd(b, why, loss){ const c=CTRY[b.host]; [b.units,...b.moves.map(m=>m.units)].forEach(u=>{ if(loss) ckLose(u,loss); bsHome(u); }); G.bases=bsList().filter(x=>x!==b); if(why) addEv(loss?'w':'i','🏕️ Base Closed',why+(loss?` About ${Math.round(loss*100)}% of the force there was lost.`:' Your forces are back home.')); if(_bs===b.host) _bs=null; bsRender(); }
+function bsClose(id){ const b=bsAt(id), c=CTRY[id]; if(b) hudConfirm('🏕️ Close this base?',`Everything built in ${c.name} is left behind and your forces come home.`,'Close base',()=>{ bsEnd(b,`You closed your base in ${c.name}.`); topbarUpdate(); }); }
+function bsRentAnswer(id,yes){ const b=bsAt(id), c=CTRY[id]; if(!b?.ask) return; if(yes){ b.rent=b.ask.rent; relShift(c,G.player,3); } else { relShift(c,G.player,-7); if(Math.random()<.35) bsNotice(b,'after you refused the new rent'); } b.ask=null; bsRender(); }
+function bsNotice(b,why){ if(b.evict) return; const c=CTRY[b.host]; b.evict=G.totalDays+60; addEv('w','🏕️ Told to Leave',`${c.flag}${c.name} wants your base closed within 60 days, ${why}. Lift relations above 45 and they will let you stay.`,`openBase(${b.host})`); }
+// Another power's base on your soil
+function bsGuest(yes){ const o=G.hostOffer, p=G.player, c=o&&CTRY[o.id]; G.hostOffer=null; if(!c) return bsRender();
+  if(yes){ (G.guests=G.guests||[]).push({ id:c.id, rent:o.rent, since:G.totalDays }); relShift(c,p,10); c.relBase[p.id]=Math.min(90,(c.relBase[p.id]??50)+6); p.eventModifier=(p.eventModifier||0)-3; CLIST.forEach(x=>{ if(x!==p&&x!==c&&!x.annexedBy&&(c.wars.has(x.id)||(x.rels[c.id]??50)<25)) relShift(x,p,-6); });
+    addEv('d','🏕️ Foreign Base Opened',`${c.flag}${c.name} pays you ${fmtShort(o.rent)} a year. Some citizens are uneasy, and ${c.name}'s rivals have noticed.`); addWorldEv('i','🏕️ Foreign Base',`${p.name} agrees to host ${c.name}'s forces.`,p.flag,c.flag); }
+  else relShift(c,p,-3); bsRender(); topbarUpdate(); }
+function bsExpel(id){ const c=CTRY[id], p=G.player; hudConfirm('🏕️ Ask them to leave?',`The rent stops and relations with ${c.name} fall sharply.`,'Expel them',()=>{ G.guests=(G.guests||[]).filter(g=>g.id!==id); relShift(c,p,-20); p.eventModifier=(p.eventModifier||0)+2; bsRender(); topbarUpdate(); },true); }
+// ── money ──
+const bsCostDaily=()=>(G.bases||[]).reduce((s,b)=>s+b.rent+Object.keys(b.fac).length*.03,0)/365;
+const bsGuestDaily=()=>(G.guests||[]).reduce((s,g)=>s+g.rent,0)/365;
+const bsForces=()=>(G.bases||[]).flatMap(b=>[{units:b.units},...b.moves.map(m=>({units:m.units}))]);
+// ── what bases do in war ──
+function bsAtkMul(att,def){ if(att!==G.player||!G.bases?.length) return 1; return G.bases.some(b=>bsReady(b,'air') && ((b.units.fighters||0)+(b.units.bombers||0))>0 && CTRY[b.host] && bsKm(CTRY[b.host],def)<=BASE_AIR_KM)?1.1:1; }
+function bsHelp(host,foe){ const b=G.bases?.length&&bsAt(host.id); if(!b||foe===G.player) return 0; return unitsStrength(b.units)*.7; }
+function bsHelpLoss(host,foe,loss,won){ const b=G.bases?.length&&bsAt(host.id); if(!b||foe===G.player||!bsCount(b.units)) return; ckLose(b.units,loss*.5); relShift(foe,G.player,-6); relShift(host,G.player,4); calcMilStrength(G.player); addEv(won?'d':'w','🏕️ Base Under Fire',`Your forces in ${host.name} helped fight off ${foe.name}${won?'':', but were pushed back'}.`,`openBase(${host.id})`); }
+const bsNavyNear=k=>(G.bases||[]).filter(b=>bsReady(b,'navy') && CTRY[b.host] && rtKm([CTRY[b.host].lon,CTRY[b.host].lat],CHOKES[k].ll)<=BASE_STRAIT_KM);
+const bsNavyStr=k=>bsNavyNear(k).reduce((s,b)=>s+ckNavy(b.units),0);
+// ── daily ──
+function tickBases(p){
+  const D=G.totalDays;
+  bsList().slice().forEach(b=>{ const c=CTRY[b.host]; if(!c) return; const mine=bsMine(c);
+    b.moves=b.moves.filter(m=>{ if(D<m.arrive) return true; if(m.out) bsHome(m.units); else { Object.entries(m.units).forEach(([k,n])=>{ b.units[k]=(b.units[k]||0)+n; }); calcMilStrength(p); } return false; });
+    if(mine) b.rent=0; else if(c.annexedBy) return bsEnd(b,`${c.name} has been annexed.`,.2);
+    if(p.wars.has(c.id)) return bsEnd(b,`War with ${c.name}: your garrison had to fight its way out.`,.4);
+    if(b.evict){ if((c.rels[p.id]??50)>45){ b.evict=0; addEv('d','🏕️ Base Can Stay',`${c.name} has dropped its demand that you leave.`); } else if(D>=b.evict) return bsEnd(b,`${c.name} has closed your base.`); }
+    if((D+b.host)%30) return;
+    if(!mine){ c.rels[p.id]=Math.min(100,(c.rels[p.id]??50)+.3); if((c.rels[p.id]??50)<30) bsNotice(b,'as relations have soured');
+      if(b.ask && b.ask.until<=D) bsRentAnswer(b.host,false);
+      if(D-(b.asked||b.since)>=365){ b.asked=D; if(Math.random()<.7){ b.ask={ rent:Math.round(Math.max(b.rent,bsRent(c)*.8)*(1.12+Math.random()*.28)*1000)/1000, until:D+45 }; addEv('i','🏕️ Rent Review',`${c.flag}${c.name} wants ${fmtShort(b.ask.rent)} a year for your base (now ${fmtShort(b.rent)}).`,`openBase(${b.host})`); } } }
+    // enemies in reach raid the base
+    const foe=[...p.wars].map(i=>CTRY[i]).filter(e=>e && !e.annexedBy && ((e.mil_units?.fighters||0)+(e.mil_units?.bombers||0)*2>60) && bsKm(e,c)<4000)[0];
+    if(foe && (bsCount(b.units)||Object.keys(b.fac).length) && Math.random()<.3){ const l=.04+Math.random()*.12; ckLose(b.units,l); if(Math.random()<.35) b.hit=D+30; calcMilStrength(p); try{ queueWarStrikes(foe,c,'bombard'); }catch(e){}
+      addEv('w','🏕️ Base Attacked',`${foe.flag}${foe.name} struck your base in ${c.name}${bsCount(b.units)?`: ${Math.round(l*100)}% losses`:''}${b.hit>D?', and it is out of action for 30 days':''}.`,`openBase(${b.host})`); }
+  });
+  G.guests=(G.guests||[]).filter(g=>{ const c=CTRY[g.id]; if(!c||c.annexedBy||p.wars.has(c.id)||(c.rels[p.id]??50)<20){ if(c) addEv('i','🏕️ Foreign Base Closed',`${c.name}'s forces have left your country.`); return false; } if((D+g.id)%30===0) c.rels[p.id]=Math.min(100,(c.rels[p.id]??50)+.4); return true; });
+  if(G.hostOffer && (G.hostOffer.until<=D || p.wars.has(G.hostOffer.id))) G.hostOffer=null;
+  if(!G.hostOffer && D>60 && (G.guests||[]).length<2 && Math.random()<1/700){
+    const c=CLIST.filter(x=>x!==p&&!x.annexedBy&&!x.vassalOf&&!p.wars.has(x.id)&&(x.rels[p.id]??50)>=55&&(x.mil_strength||0)>(p.mil_strength||0)*.8&&!(G.guests||[]).some(g=>g.id===x.id)).sort((a,b)=>(b.mil_strength||0)-(a.mil_strength||0)).slice(0,5); const o=c[Math.floor(Math.random()*c.length)];
+    if(o){ G.hostOffer={ id:o.id, rent:Math.round(Math.max(.05,Math.min(3,p.gdp*.0011+o.gdp*.00006))*100)/100, until:D+45 }; addEv('i','🏕️ Base Request',`${o.flag}${o.name} would like a base in your country and offers ${fmtShort(G.hostOffer.rent)} a year.`,'openBase()'); } }
+  bsLive();
+}
+// ── panel ──
+let _bs=null;
+function openBase(id){ _bs=id??null; if(id!=null && bsMine(CTRY[id])===false && !bsAt(id) && CTRY[id]===G.player) _bs=null; let m=document.getElementById('base-modal'); if(!m){ m=document.createElement('div'); m.id='base-modal'; m.className='hud-modal-wrap'; m.addEventListener('click',e=>{ if(e.target===m) closeBase(); }); document.body.appendChild(m); } bsRender(1); }
+function closeBase(){ document.getElementById('base-modal')?.remove(); }
+function bsLive(){ const m=document.getElementById('base-modal'); if(!m) return; if(document.activeElement?.type==='range'||document.activeElement?.classList?.contains('upk-v')||document.activeElement?.tagName==='SELECT'||Object.keys(BASE_UNITS).some(k=>upkVal('bs-'+k)>0)) return; bsRender(); }
+function bsRender(){
+  const m=document.getElementById('base-modal'), p=G.player; if(!m||!p) return; const D=G.totalDays, top=m.querySelector('.hud-modal')?.scrollTop||0, r=(a,b)=>`<div class="ck-r"><span>${a}</span><b>${b}</b></div>`; let body='';
+  const st=b=>b.evict?['Told to leave','var(--red2)']:b.ask?['Rent review','var(--gold)']:(b.hit||0)>D?['Damaged','var(--red2)']:Object.keys(b.fac).length?(Object.values(b.fac).some(d=>d>D)?['Building','var(--gold)']:['Active','var(--green)']):['Empty site','var(--text3)'];
+  if(_bs==null){
+    const L=bsList(), o=G.hostOffer, oc=o&&CTRY[o.id];
+    if(oc) body+=`<div class="ck-box">${oc.flag} <b>${oc.name}</b> wants a base in your country and offers <b>${fmtShort(o.rent)}</b> a year. It warms relations with them, but costs some approval and annoys their rivals.<div style="display:flex;gap:8px"><button class="hud-btn pri" onclick="bsGuest(true)">Accept</button><button class="hud-btn" onclick="bsGuest(false)">Decline</button></div></div>`;
+    body+=`<div class="ck-h">Your bases${L.length?` · ${fmtShort(bsCostDaily()*365)} a year`:''}</div>`+(L.length?`<div class="ck-list">${L.map(b=>{ const c=CTRY[b.host], s=st(b); return `<button onclick="openBase(${b.host})"><i style="background:${s[1]}"></i><span><b>${c.flag} ${c.name}</b><small>${Object.keys(b.fac).map(f=>BASE_FAC[f].n).join(', ')||'Nothing built yet'} · forces: ${bsUnitsText(b.units)}</small></span><em style="color:${s[1]}">${s[0]}</em></button>`; }).join('')}</div>`:'<div class="ck-n">None yet. Pick a host below.</div>');
+    if(G.guests?.length) body+=`<div class="ck-h">Foreign bases in your country</div>${G.guests.map(g=>{ const c=CTRY[g.id]; return `<div class="ck-r"><span>${c.flag} ${c.name} pays <b>${fmtShort(g.rent)}</b> a year</span><button class="hud-btn" onclick="bsExpel(${g.id})">Expel</button></div>`; }).join('')}`;
+    const cand=CLIST.filter(c=>c!==p&&!bsAt(c.id)&&!bsBlock(c)); const good=cand.map(c=>[c,bsChance(c)]).filter(x=>x[1]>=.25).sort((a,b)=>b[1]-a[1]||b[0].gdp-a[0].gdp).slice(0,10);
+    body+=`<div class="ck-h">Most likely hosts</div><div class="ck-list">${good.map(([c,q])=>{ const s=CK_IDS.filter(k=>!c.isLandlocked&&rtKm([c.lon,c.lat],CHOKES[k].ll)<=BASE_STRAIT_KM).map(k=>CHOKES[k].n.replace(/^Strait of /,'').replace(' Canal','')); return `<button onclick="openBase(${c.id})"><span><b>${c.flag} ${c.name}</b><small>${bsMine(c)?'Your territory':fmtShort(bsRent(c))+' a year'}${s.length?` · near ${s.slice(0,3).join(', ')}`:''}</small></span><em style="color:${q>=.6?'var(--green)':'var(--gold)'}">${Math.round(q*100)}%</em></button>`; }).join('')||'<div class="ck-n">Nobody is friendly enough yet. Raise relations first.</div>'}</div>
+      <select class="bs-sel" aria-label="Choose another country" onchange="if(this.value) openBase(+this.value)"><option value="">Another country…</option>${cand.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(c=>`<option value="${c.id}">${c.name} (${Math.round(bsChance(c)*100)}%)</option>`).join('')}</select>`;
+  } else {
+    const c=CTRY[_bs], b=bsAt(_bs), foes=[...p.wars].map(i=>CTRY[i]).filter(x=>x&&!x.annexedBy).sort((x,y)=>bsKm(x,c)-bsKm(y,c)), near=CK_IDS.filter(k=>!c.isLandlocked&&rtKm([c.lon,c.lat],CHOKES[k].ll)<=BASE_STRAIT_KM);
+    body+=`<button class="hud-btn ghost" onclick="openBase()">‹ All bases</button><div class="ck-top" style="margin-top:10px"><b>${c.flag} ${c.name}</b>${b?`<span style="color:${st(b)[1]}">${st(b)[0]}</span>`:''}</div>`;
+    if(near.length) body+=r('Straits in reach',near.map(k=>CHOKES[k].n.replace(/^Strait of /,'')).join(', ')); if(foes[0]) body+=r('Nearest enemy',`${foes[0].name}, ${fmtNum(Math.round(bsKm(foes[0],c)/50)*50)} km`);
+    if(!b){ const x=bsBlock(c), q=x?0:bsChance(c), left=(G.baseTried?.[c.id]??-1e9)+BASE_RETRY-D;
+      if(!bsMine(c)) body+=r('Rent',fmtShort(bsRent(c))+' a year'); if(!x&&q<1) body+=r('Chance they agree',`<span style="color:${q>=.6?'var(--green)':q>=.35?'var(--gold)':'var(--red2)'}">${Math.round(q*100)}%</span>`)+`<div class="ck-n">${bsFactors(c).filter(f=>Math.abs(f[0])>=.03).sort((a,b)=>Math.abs(b[0])-Math.abs(a[0])).map(f=>`<span style="color:${f[0]>0?'var(--green)':'var(--red2)'}">${f[0]>0?'+':'−'}</span> ${f[1]}`).join(' · ')}</div>`;
+      body+=x?`<div class="ck-n">${x}</div>`:`<button class="hud-btn pri" ${left>0||q<=0?'disabled':''} onclick="bsLease(${c.id})">${left>0?`They'll talk again in ${left} days`:bsMine(c)?'Set up a base':'Ask to lease a base'}</button>`;
+    } else {
+      if(b.rent) body+=r('Rent',fmtShort(b.rent)+' a year'); body+=r('Forces here',bsUnitsText(b.units)); b.moves.forEach(v=>{ body+=r(v.out?'Going home':'On the way',`${bsUnitsText(v.units)} · ${v.arrive-D}d`); });
+      if(b.evict) body+=`<div class="ck-box" style="color:var(--red2)">They want you out in <b>${b.evict-D} days</b>. Raise relations above 45 (now ${Math.round(c.rels[p.id]??50)}) to stay.</div>`;
+      if(b.ask) body+=`<div class="ck-box">They ask for <b>${fmtShort(b.ask.rent)}</b> a year from now on.<div style="display:flex;gap:8px"><button class="hud-btn pri" onclick="bsRentAnswer(${c.id},true)">Agree</button><button class="hud-btn" onclick="bsRentAnswer(${c.id},false)">Refuse</button></div></div>`;
+      body+=`<div class="ck-h">Facilities</div>${Object.entries(BASE_FAC).filter(([f])=>f!=='navy'||!c.isLandlocked).map(([f,F])=>{ const d=b.fac[f]; return `<div class="ck-r"><span>${F.ico} <b>${F.n}</b><br><small>${F.d}</small></span>${d==null?`<button class="hud-btn pri" ${p.treasury<F.cost?'disabled':''} onclick="bsBuild(${c.id},'${f}')">Build · ${fmtShort(F.cost)}</button>`:`<b style="white-space:nowrap;color:${d>D?'var(--gold)':'var(--green)'}">${d>D?`${d-D} days`:'Ready'}</b>`}</div>`; }).join('')}`;
+      const can=Object.entries(BASE_FAC).filter(([f])=>b.fac[f]!=null&&b.fac[f]<=D).flatMap(([,F])=>F.u);
+      if(can.length) body+=`<details class="ck-d" ${m.querySelector('.ck-d')?.open?'open':''}><summary>Station forces here</summary><div id="bs-units">${upkQuick('bs-units')}${can.map(k=>unitPickRow({k,ico:BASE_UNITS[k][0],name:BASE_UNITS[k][1],avail:bsAvail(k),id:'bs-'+k})).join('')}</div><button class="hud-btn pri" onclick="bsSend(${c.id})">Send them</button></details>`;
+      if(bsCount(b.units)&&foes.length) body+=`<div class="ck-h">Attack from here</div><div class="ck-chips">${foes.slice(0,6).map(e=>`<button onclick="closeBase();openDeployModal(${e.id},${c.id})">⚔️ ${e.name} · ${troopTravel(p,e,null,c).days}d</button>`).join('')}</div>`;
+      body+=`<div style="display:flex;gap:8px;margin-top:12px">${bsCount(b.units)?`<button class="hud-btn" onclick="bsRecall(${c.id})">Bring forces home</button>`:''}<button class="hud-btn ghost" onclick="bsClose(${c.id})">Close base</button></div>`;
+    }
+  }
+  m.innerHTML=`<div class="hud-modal ck"><div class="hud-modal-h"><span>🏕️ Overseas Bases</span><button class="hud-x" aria-label="Close" onclick="closeBase()">✕</button></div>${body}</div>`; const q=m.querySelector('.hud-modal'); if(q) q.scrollTop=top;
+}
+function bsMilSection(){ const L=G.bases||[], n=L.reduce((s,b)=>s+bsCount(b.units),0); return `<div class="ck-list" style="margin-bottom:10px"><button onclick="openBase()"><span><b>🏕️ Overseas Bases</b><small>${L.length?`${L.map(b=>CTRY[b.host]?.name).join(', ')} · ${fmtNum(n)} units stationed`:'Lease land abroad to station fleets, aircraft and troops'}</small></span><em style="color:${G.hostOffer||L.some(b=>b.ask||b.evict)?'var(--gold)':'var(--text3)'}">${G.hostOffer||L.some(b=>b.ask||b.evict)?'Needs an answer':'Open ›'}</em></button></div>`; }
+function bsBtn(c){ if(bsBlock(c)) return ''; return `<button class="eab" style="border-color:var(--teal2);color:var(--teal)" onclick="openBase(${c.id})">🏕️ ${bsAt(c.id)?'Your base':'Lease a base'}</button>`; }
+// ── on the map ──
+function drawBases(ctx,toCP,k,W,H,p){
+  const rgb=THEME.acc, s=Math.max(5,Math.min(8.5,4.4+mapKK(k)*.7)); (G.bases||[]).forEach(b=>{ const c=CTRY[b.host], q=c&&G.proj([c.lon,c.lat]); if(!q) return; let [x,y]=toCP(q[0],q[1]); y-=s*2.6; if(x<-20||y<-20||x>W+20||y>H+20) return; (G._ckHit=G._ckHit||[]).push(['b:'+b.host,x,y]);
+    const bad=b.evict||(b.hit||0)>G.totalDays, col=bad?'255,170,70':rgb; ctx.beginPath(); ctx.moveTo(x-s,y-s); ctx.lineTo(x+s,y-s); ctx.lineTo(x+s,y+s*.55); ctx.lineTo(x,y+s*1.35); ctx.lineTo(x-s,y+s*.55); ctx.closePath(); ctx.fillStyle='rgba(8,14,22,.92)'; ctx.fill(); ctx.strokeStyle=`rgb(${col})`; ctx.lineWidth=1.5; ctx.stroke();
+    ctx.beginPath(); for(let i=0;i<10;i++){ const r=i%2?s*.26:s*.62, a=-Math.PI/2+i*Math.PI/5; ctx[i?'lineTo':'moveTo'](x+Math.cos(a)*r,y-s*.08+Math.sin(a)*r); } ctx.closePath(); ctx.fillStyle=`rgb(${col})`; ctx.fill(); });
+}
+// ══ WHAT EACH BLOC GIVES ITS MEMBERS (v240) ══
+function blocPerks(C){ const t=C.trade, L=[]; if(!t) return L; L.push(`+${Math.round(t.rev*100)}% on exports to members`); if(t.freight) L.push(`${Math.round(t.freight*100)}% cheaper freight`); if(t.fuel) L.push(`Fuel imports ${Math.round(t.fuel*100)}% cheaper`); if(t.arms) L.push(`Weapons build ${Math.round(t.arms*100)}% faster`); if(t.growthCap) L.push('Faster growth'); return L; }
+function blocBest(c,f){ let v=0; if(!G.coalitions) return 0; Object.entries(COALITIONS).forEach(([k,C])=>{ if(C.trade?.[f]>v && inCoalition(c,k)) v=C.trade[f]; }); return v; }
+function blocWorth(p,k){ const C=COALITIONS[k]; if(!C?.trade) return 0; const exp=(p.exportRevAvg||0)*365; let sh=0; coalitionMembers(k).forEach(c=>{ if(c!==p&&p.trades.has(c.id)&&tradeBloc(p,c)?.key===k) sh+=p.tradeLedger?.[c.abbr]?.share||0; }); return exp*sh*C.trade.rev/(1+C.trade.rev); }
+function blocOpenable(p,k){ return coalitionMembers(k).filter(c=>c!==p && !p.trades.has(c.id) && getDiplo(p,c.abbr).embassyStatus==='active' && (c.rels[p.id]??50)>=TRADE_MIN_REL && !pendingMission(p,c.abbr,'trade') && !tradeBlocked(p,c) && !p.wars.has(c.id)); }
+function blocOpenTrade(k){ const p=G.player, L=blocOpenable(p,k); L.forEach(c=>{ try{ embassyAction(c.abbr,'trade'); }catch(e){} }); addEv('d',`${COALITIONS[k].ico} Trade Talks`,`Envoys are on their way to open trade with ${L.length} ${COALITIONS[k].name} member${L.length===1?'':'s'}.`); renderCoalitions(); }
+function blocPerkHTML(p,k){ const C=COALITIONS[k], P=blocPerks(C); if(!P.length) return ''; const mem=inCoalition(p,k), w=mem?blocWorth(p,k):0, o=mem?blocOpenable(p,k):[];
+  return `<div class="bl-p">${P.map(x=>`<span class="${mem?'on':''}">${x}</span>`).join('')}</div>${mem?`<div style="font-size:var(--fs-xs);color:var(--text3);margin-top:4px">${w>.0005?`Extra export income now: <b style="color:var(--green)">${fmtShort(w)}</b> a year`:'Trade with members to earn the bonus'}</div>${o.length?`<button class="eab primary" style="font-size:var(--fs-xs);margin-top:5px" onclick="blocOpenTrade('${k}')">📦 Open trade with ${o.length} more member${o.length===1?'':'s'}</button>`:''}`:''}`; }
+// ══ PEACE CONFERENCE (v240) ══ Everyone in a war sits at one table: your enemy and its allies on one side, you and the
+// countries fighting beside you on the other, with a neutral host if you want one. You ask, you offer, they answer.
+// Each delegation accepts at 60% willingness, names what it wants changed when it's close, and walks out if insulted.
+const PC_ROUNDS=5, PC_YES=.6;
+const PC_GIVE=[
+  { id:'pow',   n:'Exchange prisoners',        d:'Captured soldiers on both sides go home.' },
+  { id:'nap',   n:'5-year non-aggression pact', d:'Neither side may attack the other.' },
+  { id:'trade', n:'Reopen embassies and trade', d:'Relations restart at 48.' },
+  { id:'pay1',  grp:'pay', pct:.01, n:'Pay 1% of your GDP' }, { id:'pay3', grp:'pay', pct:.03, n:'Pay 3% of your GDP' },
+  { id:'land5', grp:'gl', pct:.05, n:'Give up 5% of your land' }, { id:'land10', grp:'gl', pct:.10, n:'Give up 10% of your land' }
+];
+let _pc=null;
+// ── prisoners: whoever wins a battle captures part of the beaten side's infantry ──
+const powKey=(h,o)=>h.id+'>'+o.id, powN=(h,o)=>(G.pows?.[powKey(h,o)]||0);
+function powTake(win,lose,lost){ if(win!==G.player && lose!==G.player) return; const n=Math.round(Math.max(0,lost)*.12); if(n<1) return; const P=G.pows||(G.pows={}); P[powKey(win,lose)]=(P[powKey(win,lose)]||0)+n; }
+function pcFriends(){ const p=G.player, f=new Set(_pc.foes); return CLIST.filter(o=>o!==p&&!o.annexedBy&&!f.has(o.id)&&_pc.foes.some(i=>o.wars.has(i))).sort((a,b)=>(b.mil_strength||0)-(a.mil_strength||0)).slice(0,5); }
+function pcFair(){ const p=G.player, w=o=>Math.sqrt(Math.max(1,o.mil_strength||1)), me=w(p)*1.5, F=pcFriends(), t=me+F.reduce((s,o)=>s+w(o),0); return { me:Math.round(me/t*100), F:F.map(o=>[o,w(o)/Math.max(1e-9,t-me)]) }; }
+function pcMediators(){ const p=G.player; return CLIST.filter(o=>o!==p&&!o.annexedBy&&!o.vassalOf&&!o.wars.size&&!_pc.foes.some(i=>o.wars.has(i)||o.allies?.has(i))&&!p.allies.has(o.id))
+  .map(o=>[o,Math.min(o.rels[p.id]??50,..._pc.foes.map(i=>o.rels[i]??50))]).filter(x=>x[1]>=45).sort((a,b)=>b[1]+Math.log10(1+b[0].gdp)*4-a[1]-Math.log10(1+a[0].gdp)*4).slice(0,4); }
+function pcMedBonus(){ if(_pc.med==null) return 0; const m=pcMediators().find(x=>x[0].id===_pc.med); return m?Math.min(.12,.04+(m[1]-45)/400):.04; }
+function pcGiveVal(c,id){ const p=G.player, g=PC_GIVE.find(x=>x.id===id); if(id==='pow') return powN(p,c)||powN(c,p)?5+Math.min(5,Math.log10(1+powN(p,c))):0; if(id==='nap') return 6; if(id==='trade') return 4; if(g.grp==='pay') return Math.max(g.pct*600,Math.min(45,p.gdp*g.pct/Math.max(1,c.gdp)*400)); return Math.max(g.pct*320,Math.min(60,p.gdp*g.pct/Math.max(1,c.gdp)*300)); }
+function pcWill(c, sel, give){ const p=G.player, w=warOf(p,c), age=(G.totalDays-(w?.startDay??G.totalDays))/365;
+  return Math.max(0,Math.min(1,.5+(warScore(p,c)-termsCost(sel)+give.reduce((s,g)=>s+pcGiveVal(c,g),0))/60+((c.rels[p.id]??30)+trustOf(c)/2-35)/450+pcMedBonus()+(leaderMod(c,'peace')-1)*.14+Math.min(.09,age*.04)+(_pc.mood[c.id]||0))); }
+function openConference(tid){
+  const p=G.player, c=CTRY[tid]; if(!p||!c||!p.wars.has(c.id)) return;
+  document.getElementById('conf-modal')?.remove(); pauseForModal();
+  const foes=[c.id,...[...p.wars].filter(i=>i!==c.id&&CTRY[i]&&!CTRY[i].annexedBy&&(c.allies?.has(i)||sharedCoalitions(CTRY[i],c).some(k=>COALITIONS[k].defence))).slice(0,4)].filter(i=>i===c.id||!pcLeft(CTRY[i]));
+  _pc={ foes, sel:{}, give:{}, mood:{}, ok:{}, say:{}, ctr:{}, pat:{}, round:0, share:null, med:null, at:c.id }; foes.forEach(i=>{ _pc.sel[i]=[]; _pc.give[i]=[]; _pc.pat[i]=2; });
+  const m=document.createElement('div'); m.id='conf-modal'; m.className='hud-modal-wrap'; document.body.appendChild(m); pcRender();
+}
+function pcLeft(c){ const p=G.player; return Math.max(0,(p._peaceTried?.[c.id]??-1e9)+PEACE_RETRY_DAYS-G.totalDays); }
+function pcClose(quiet){ const p=G.player; if(_pc && !quiet && _pc.round>0) _pc.foes.forEach(i=>{ if(p.wars.has(i)) (p._peaceTried=p._peaceTried||{})[i]=G.totalDays; }); document.getElementById('conf-modal')?.remove(); _pc=null; resumeFromModal(); }
+function pcAdd(id){ if(_pc.foes.includes(id)) return; _pc.foes.push(id); _pc.sel[id]=[]; _pc.give[id]=[]; _pc.pat[id]=2; _pc.at=id; pcRender(); }
+function pcTog(id){ const i=_pc.at, L=_pc.sel[i], t=PEACE_TERMS.find(x=>x.id===id); _pc.sel[i]=L.includes(id)?L.filter(x=>x!==id):[...L.filter(x=>PEACE_TERMS.find(y=>y.id===x).grp!==t.grp),id];
+  if(t.grp==='rep') _pc.give[i]=_pc.give[i].filter(x=>!x.startsWith('pay')); if(t.grp==='land') _pc.give[i]=_pc.give[i].filter(x=>!x.startsWith('land')); if(id==='puppet'&&_pc.sel[i].includes(id)) _pc.give[i]=_pc.give[i].filter(x=>x!=='nap'); pcTouched(i); }
+function pcGive(id){ const i=_pc.at, L=_pc.give[i], g=PC_GIVE.find(x=>x.id===id); _pc.give[i]=L.includes(id)?L.filter(x=>x!==id):[...L.filter(x=>!g.grp||PC_GIVE.find(y=>y.id===x).grp!==g.grp),id];
+  if(g.grp==='pay') _pc.sel[i]=_pc.sel[i].filter(x=>PEACE_TERMS.find(y=>y.id===x).grp!=='rep'); if(g.grp==='gl') _pc.sel[i]=_pc.sel[i].filter(x=>PEACE_TERMS.find(y=>y.id===x).grp!=='land'); pcTouched(i); }
+function pcTouched(i){ _pc.ok[i]=false; _pc.ctr[i]=null; pcRender(); }
+const PC_SAY={ land10:'10% of our land', land20:'20% of our land', land30:'30% of our land', rep2:'reparations of 2%', rep5:'reparations of 5%', rep10:'reparations of 10%', disarm:'disarmament', regime:'regime change', puppet:'puppet status', pow:'Exchange our prisoners', nap:'Sign a 5-year non-aggression pact', trade:'Reopen embassies and trade', pay1:'Pay us 1% of your GDP', pay3:'Pay us 3% of your GDP' };
+// The smallest change that would get this delegation to sign
+function pcCounter(c){ const i=c.id, S=_pc.sel[i], V=_pc.give[i], T=x=>PEACE_TERMS.find(t=>t.id===x), opts=[];
+  const lower=x=>{ const t=T(x), g=PEACE_TERMS.filter(y=>y.grp===t.grp&&(t.grp==='land'||t.grp==='rep')&&y.cost<t.cost).sort((a,b)=>b.cost-a.cost); return [...g.map(y=>y.id),null]; };
+  S.forEach(x=>lower(x).forEach(r=>{ const s=S.map(y=>y===x?r:y).filter(Boolean); opts.push({ s, v:V, loss:termsCost(S)-termsCost(s), t:r?`Settle for ${PC_SAY[r]}`:`Drop ${PC_SAY[x]}` }); }));
+  PC_GIVE.filter(g=>!V.includes(g.id)&&!(g.grp&&V.some(x=>PC_GIVE.find(y=>y.id===x).grp===g.grp))&&!(g.grp==='pay'&&S.some(x=>T(x).grp==='rep'))&&!(g.grp==='gl')&&!(g.id==='nap'&&S.includes('puppet'))&&pcGiveVal(c,g.id)>0).forEach(g=>opts.push({ s:S, v:[...V,g.id], loss:pcGiveVal(c,g.id)+(g.grp?4:-3), t:PC_SAY[g.id] }));
+  const ok=opts.filter(o=>pcWill(c,o.s,o.v)>=PC_YES).sort((a,b)=>a.loss-b.loss)[0]; return ok||null; }
+function pcPropose(){ const p=G.player; _pc.round++;
+  _pc.foes.slice().forEach(i=>{ const c=CTRY[i]; if(_pc.ok[i]) return; const w=pcWill(c,_pc.sel[i],_pc.give[i]), pick=a=>a[Math.floor(Math.random()*a.length)]; _pc.ctr[i]=null;
+    if(w>=PC_YES){ _pc.ok[i]=true; _pc.say[i]=pick(['We can sign this.','It is not everything we wanted, but it ends the war. We accept.','Agreed. Let our people go home.']); return; }
+    const k=w>=.3?pcCounter(c):null;
+    if(k){ _pc.ctr[i]=k; _pc.say[i]=pick(['We are close.','Meet us halfway.','Not like this, but we are listening.'])+` ${k.t} and we will sign.`; return; }
+    _pc.mood[i]=(_pc.mood[i]||0)-.03; _pc.pat[i]--;
+    if(_pc.pat[i]<=0){ (p._peaceTried=p._peaceTried||{})[i]=G.totalDays; _pc.foes=_pc.foes.filter(x=>x!==i); _pc.gone=(_pc.gone||[]).concat(i); addWorldEv('w','🕊️ Walkout',`${c.name}'s delegation walked out of peace talks with ${p.name}.`,c.flag,'🕊️'); }
+    else _pc.say[i]=warScore(p,c)<0?pick(['You are losing this war. What are you offering us?','You come here to make demands? We are the ones advancing.']):pick(['This is an insult. We would rather keep fighting.','No government could sign that. Ask for far less, or we leave.']); });
+  if(!_pc.foes.length){ const n=_pc.gone.map(i=>CTRY[i].name).join(', '); pcClose(true); addEv('w','🕊️ Talks Collapsed',`${n} walked out. They will talk again in ${PEACE_RETRY_DAYS} days.`); lpRender(); return; }
+  if(!_pc.foes.includes(_pc.at)) _pc.at=_pc.foes[0]; const open=_pc.foes.find(i=>!_pc.ok[i]); if(open!=null && _pc.ok[_pc.at]) _pc.at=open; pcRender(); }
+function pcTake(){ const i=_pc.at, k=_pc.ctr[i]; if(!k) return; _pc.sel[i]=k.s; _pc.give[i]=k.v; _pc.ctr[i]=null; _pc.ok[i]=true; _pc.say[i]='Then we have an agreement.'; const o=_pc.foes.find(x=>!_pc.ok[x]); if(o!=null) _pc.at=o; pcRender(); }
+function pcSign(){
+  const p=G.player, done=_pc.foes.filter(i=>_pc.ok[i]).map(i=>CTRY[i]); if(!done.length) return; const med=_pc.med!=null?CTRY[_pc.med]:null, fair=pcFair(), share=(fair.F.length?(_pc.share??fair.me):100)/100, sum=[]; let spoils=false, land=false;
+  done.forEach(c=>{ const S=_pc.sel[c.id], V=_pc.give[c.id], got=[], gave=[], who=[[p,share],...fair.F.filter(([o])=>o.wars.has(c.id)).map(([o,w])=>[o,(1-share)*w])], tot=who.reduce((s,x)=>s+x[1],0)||1; let used=0;
+    S.forEach(id=>{ const t=PEACE_TERMS.find(x=>x.id===id);
+      if(t.grp==='land'){ spoils=land=true; const pop=c.pop*t.pct*share/tot; who.forEach(([o,f])=>{ const a=t.pct*f/tot; if(a<.002) return; cedeLand(c,o,a/(1-used)); used+=a; }); remember(c,'land',-15*share-3,`you took part of our land (${G.year})`); got.push(`${Math.round(t.pct*100)}% of its land${share<1?` (${fmtPeopleM(pop)} people to you)`:''}`); }
+      if(t.grp==='rep'){ spoils=true; const total=c.gdp*t.pct; who.forEach(([o,f])=>{ const a=total*f/tot; if(a>.0005) (G.reparations=G.reparations||[]).push({ from:c.id, to:o.id, left:12, each:a/12, next:G.totalDays+30 }); }); got.push(`${fmtShort(total)} in reparations${share<1?`, ${fmtShort(total*share/tot)} to you`:''}`); }
+      if(id==='disarm'){ COMBAT_UNITS.forEach(k=>{ c.mil_units[k]=Math.floor((c.mil_units[k]||0)*.5); }); c.disarmedUntil=G.totalDays+5*365; calcMilStrength(c); got.push('disarmament for 5 years'); }
+      if(id==='regime'){ c.governmentLaw=p.governmentLaw; try{ makeLeader(c,'coup'); }catch(e){} remember(c,'regime',12,`you helped bring this government to power (${G.year})`); got.push('a new, friendly government'); } });
+    V.forEach(id=>{ const g=PC_GIVE.find(x=>x.id===id);
+      if(id==='pow'){ const mine=Math.round(powN(c,p)*.92), th=Math.round(powN(p,c)*.92); p.mil_units.ground_troops=(p.mil_units.ground_troops||0)+mine; c.mil_units.ground_troops=(c.mil_units.ground_troops||0)+th; calcMilStrength(p); calcMilStrength(c); if(mine) p.happiness=Math.min(100,(p.happiness||50)+1.5); gave.push(`prisoners exchanged (${fmtNum(mine)} of yours home)`); }
+      if(g.grp==='pay'){ const a=p.gdp*g.pct; (G.reparations=G.reparations||[]).push({ from:p.id, to:c.id, left:12, each:a/12, next:G.totalDays+30 }); gave.push(`you pay ${fmtShort(a)} over a year`); }
+      if(g.grp==='gl'){ cedeLand(p,c,g.pct); p.eventModifier=(p.eventModifier||0)-12; gave.push(`you give up ${Math.round(g.pct*100)}% of your land`); } });
+    fair.F.forEach(([o])=>{ if(o.wars.has(c.id)) endWar(o,c); });
+    if(S.includes('puppet')){ vassalizeCountry(c.id); got.push('vassal status'); } else endWar(p,c);
+    if(S.includes('regime')){ c.rels[p.id]=85; if(c.relBase) c.relBase[p.id]=Math.max(c.relBase[p.id]??50,80); p.rels[c.id]=Math.max(p.rels[c.id]??50,70); }
+    if(V.includes('nap')){ (G.ceasefires=G.ceasefires||[]).push({ a:p.id, b:c.id, until:G.totalDays+5*365 }); if(!S.includes('regime')) relShift(p,c,8); gave.push('5-year non-aggression pact'); }
+    if(V.includes('trade')){ const d=getDiplo(p,c.abbr), e=getDiplo(c,p.abbr); d.embassyStatus=e.embassyStatus='active'; c.rels[p.id]=Math.max(48,c.rels[p.id]??0); p.rels[c.id]=Math.max(48,p.rels[c.id]??0); if(!p.trades.has(c.id)){ p.trades.add(c.id); c.trades.add(p.id); G.trades.push({from:p.id,to:c.id}); } gave.push('embassies and trade reopened'); }
+    if(G.pows){ delete G.pows[powKey(p,c)]; delete G.pows[powKey(c,p)]; }
+    sum.push(`${c.name}: ${[...got,...gave].join(', ')||'white peace'}`); });
+  if(land) p.infamy=(p.infamy||0)+8*share;
+  if(fair.F.length && spoils) fair.F.forEach(([o])=>{ const d=fair.me-share*100, r=d>=0?6:Math.max(-18,d*.35); relShift(o,p,r); remember(o,'spoils',r>0?4:Math.round(r/2),r>0?`you shared the peace fairly (${G.year})`:`you kept the spoils we fought for (${G.year})`); });
+  if(med){ relShift(med,p,4); done.forEach(c=>relShift(med,c,2)); }
+  const left=_pc.foes.filter(i=>!_pc.ok[i]); left.forEach(i=>{ (p._peaceTried=p._peaceTried||{})[i]=G.totalDays; });
+  addEv('d','📜 Treaty Signed',sum.join('. ')+'.'+(left.length?` ${left.map(i=>CTRY[i].name).join(', ')} did not sign and the war with them goes on.`:''));
+  addWorldEv('d','📜 Peace Treaty',`${p.name} and ${done.map(c=>c.name).join(', ')} sign a peace treaty${med?`, hosted by ${med.name}`:''}.`,p.flag,'📜');
+  pcClose(true); colorMap(); lpRender(); topbarUpdate();
+}
+function pcRender(){
+  const m=document.getElementById('conf-modal'), p=G.player; if(!m||!_pc) return; const top=m.querySelector('.hud-modal')?.scrollTop||0, i=_pc.at, c=CTRY[i], S=_pc.sel[i], V=_pc.give[i], sc=warScore(p,c), w=pcWill(c,S,V), wait=pcLeft(c), nOk=_pc.foes.filter(x=>_pc.ok[x]).length, fair=pcFair(), sp=_pc.foes.some(x=>_pc.sel[x].some(t=>/^(land|rep)/.test(t))), others=[...p.wars].map(x=>CTRY[x]).filter(x=>x&&!x.annexedBy&&!_pc.foes.includes(x.id)&&!(_pc.gone||[]).includes(x.id)&&!pcLeft(x)).slice(0,4);
+  const col=w>=PC_YES?'var(--green)':w>=.35?'var(--gold)':'var(--red2)', held=powN(p,c), lost=powN(c,p);
+  const chip=(on,fn,n,v)=>`<button class="${on?'on2':''}" aria-pressed="${on}" ${wait?'disabled':''} onclick="${fn}">${n}${v!=null?` <small>${v}</small>`:''}</button>`, val=t=>t.grp==='land'?fmtPeopleM(c.pop*t.pct):t.grp==='rep'?fmtShort(c.gdp*t.pct):null, short={disarm:'Disarm',regime:'Regime change',puppet:'Puppet state'};
+  m.innerHTML=`<div class="hud-modal ck pc"><div class="hud-modal-h"><span>🕊️ Peace Conference</span><button class="hud-x" aria-label="Leave the table" onclick="pcClose()">✕</button></div>
+    ${_pc.foes.length>1||others.length?`<div class="ck-chips">${_pc.foes.map(x=>`<button class="${x===i?'on2':''}" aria-pressed="${x===i}" onclick="_pc.at=${x};pcRender()">${CTRY[x].flag} ${CTRY[x].name}${_pc.ok[x]?' ✓':''}</button>`).join('')}${others.map(o=>`<button style="opacity:.7" onclick="pcAdd(${o.id})">+ Invite ${o.name}</button>`).join('')}</div>`:''}
+    <div class="pc-who"><span class="pc-av">${leaderAvatarSVG(c,'sheet')}</span><div><b>${mEsc(leaderFull(c))}</b><small>${c.flag} ${c.name} · war score <b style="color:${sc>=0?'var(--green)':'var(--red2)'}">${sc>0?'+':''}${Math.round(sc)}</b>${held||lost?` · prisoners: you hold ${fmtNum(held)}, they hold ${fmtNum(lost)}`:''}</small>
+      <p class="${_pc.ok[i]?'ok':''}">${_pc.say[i]?'“'+_pc.say[i]+'”':sc<-15?'“You asked for these talks. Tell us what you are offering.”':'“We are here. Tell us your terms.”'}</p>${_pc.ctr[i]?`<button class="hud-btn pri" onclick="pcTake()">Agree to that</button>`:''}</div></div>
+    <div class="pc-bar" role="img" aria-label="Willingness ${Math.round(w*100)} percent, signs at 60"><i style="width:${Math.round(w*100)}%;background:${col}"></i><u></u></div><div class="ck-n" style="display:flex;justify-content:space-between"><span>Willing to sign: <b style="color:${col}">${Math.round(w*100)}%</b></span><span>signs at 60%</span></div>
+    <div class="ck-h">You ask for</div><div class="ck-chips">${PEACE_TERMS.map(t=>chip(S.includes(t.id),`pcTog('${t.id}')`,t.grp==='land'?`${Math.round(t.pct*100)}% of land`:t.grp==='rep'?`Reparations ${Math.round(t.pct*100)}%`:short[t.id],val(t))).join('')}</div>
+    <div class="ck-h">You offer</div><div class="ck-chips">${PC_GIVE.filter(g=>g.id!=='pow'||held||lost).map(g=>chip(V.includes(g.id),`pcGive('${g.id}')`,g.n,g.grp==='pay'?fmtShort(p.gdp*g.pct):null)).join('')}</div>
+    ${S.length||V.length?'':'<div class="ck-n">Nothing chosen: a white peace, back to how things were.</div>'}
+    ${fair.F.length&&sp?`<div class="ck-h">Sharing the spoils</div><input type="range" min="30" max="100" step="5" value="${_pc.share??fair.me}" aria-label="Your share" style="width:100%;accent-color:var(--teal)" oninput="_pc.share=+this.value;document.getElementById('pc-sh').textContent=this.value+'%'" onchange="pcRender()"><div class="ck-n">You keep <b id="pc-sh">${_pc.share??fair.me}%</b>. Fair for your part in the war: ${fair.me}%. The rest goes to ${fair.F.map(([o])=>o.name).join(', ')}, who will resent being short-changed.</div>`:''}
+    <div class="ck-h">Host</div><div class="ck-chips">${chip(_pc.med==null,'_pc.med=null;pcRender()','No host')}${pcMediators().map(([o])=>chip(_pc.med===o.id,`_pc.med=${o.id};pcRender()`,`${o.flag} ${o.name}`)).join('')}</div>
+    ${wait?`<div class="ck-n" style="color:var(--red2)">${c.name} left the last talks. They will return in ${wait} days.</div>`:''}
+    <div class="pc-f">${nOk<_pc.foes.length?`<button class="hud-btn pri" ${wait||_pc.round>=PC_ROUNDS?'disabled':''} onclick="pcPropose()">${_pc.round>=PC_ROUNDS?'No rounds left':`Put it on the table · round ${_pc.round+1} of ${PC_ROUNDS}`}</button>`:''}${nOk?`<button class="hud-btn ${nOk===_pc.foes.length?'pri':''}" onclick="pcSign()">Sign ${_pc.foes.length>1?`with ${nOk} of ${_pc.foes.length}`:'the treaty'}</button>`:''}</div></div>`;
+  const q=m.querySelector('.hud-modal'); if(q) q.scrollTop=top;
+}
 // ══ STRAITS AND CANALS (v239) ══ Eight chokepoints the world's shipping squeezes through. Whoever holds one can charge
 // ships, turn some of them away or shut it. Ships that can't pass really sail round (or wait in port if there is no way round).
 // cells: the water-grid squares that seal it · oil/gas: share of world supply passing · flow: $B of cargo a year in 2010
@@ -8866,7 +9118,7 @@ function ckMine(k,p){                                                 // your ow
 function ckReopen(k, why){ const S=ckState(k); S.mode='open'; S.ban=[]; S.offers=[]; S.warned=0; S.shutOn=null; S.quiet=G.totalDays+150; if(why) addWorldEv('d','⚓ '+CHOKES[k].n+' Reopens',why,'⚓',''); ckRefresh(); }
 function ckHome(S){ const o=CTRY[S.by]; if(o && S.force){ Object.entries(S.force).forEach(([u,n])=>{ o.mil_units[u]=(o.mil_units[u]||0)+n; }); calcMilStrength(o); } S.by=null; S.force=null; }
 // How strongly it is held: a force on station, plus (for the shore country) half its navy and its coastal guns
-function ckDefence(k, att){ const S=ckState(k), H=ckHolder(k), own=ckOwner(k); let v=S.force?ckNavy(S.force)*1.15:0; if(!H||H===att) return v;
+function ckDefence(k, att){ const S=ckState(k), H=ckHolder(k), own=ckOwner(k); let v=S.force?ckNavy(S.force)*1.15:0; if(H===G.player) v+=bsNavyStr(k)*.35; if(!H||H===att) return v;
   if(H===own) v+=ckNavy(H.mil_units)*.5+Math.min(60,Math.sqrt(Math.max(0,H.mil_strength||0))*.05); else v+=ckNavy(H.mil_units)*.15; return Math.max(4,v); }
 function ckFight(a,d){ const r=a/Math.max(1,a+d); return Math.max(.02,Math.min(.98,r*r/(r*r+(1-r)*(1-r)))); }
 function ckLose(u,f){ Object.keys(u).forEach(x=>{ u[x]=Math.max(0,Math.round(u[x]*(1-f))); }); }
@@ -8962,14 +9214,14 @@ function ckAccept(k,id){ const p=G.player, S=ckState(k), i=S.offers.findIndex(o=
 function ckPassCost(k){ const p=G.player, d=Math.max(.08,CHOKES[k].dep[p.abbr]||0,ckMine(k,p).sh*.5); return Math.max(.05,Math.round(p.gdp*d*.004*100)/100); }
 function ckBuyPass(k){ const p=G.player, S=ckState(k), H=ckHolder(k), c=ckPassCost(k); if((H.rels[p.id]??50)<30||H.wars.has(p.id)||p.treasury<c) return; p.treasury-=c; H.treasury=(H.treasury||0)+c; S.pass.push([p.id,G.totalDays+365]); addEv('d','⚓ Passage Bought',`${H.flag}${H.name} will let ships trading with you through for a year.`); ckRefresh(); ckPanelLive(1); topbarUpdate(); }
 function ckSalvage(k){ const p=G.player, S=ckState(k), o=ckOwner(k); if(!ckBlocked(S)||S.salv||p.treasury<.15) return; p.treasury-=.15; S.salv=1; S.acc=Math.max(G.totalDays+1,G.totalDays+Math.ceil((S.acc-G.totalDays)/2)); if(o&&o!==p) o.rels[p.id]=Math.min(100,(o.rels[p.id]??50)+5); addEv('d','⚓ Salvage Team Sent',`Your tugs will halve the time needed to clear the ${CHOKES[k].n}.`); ckRefresh(); ckPanelLive(1); topbarUpdate(); }
-function ckTravel(k){ const p=G.player; return Math.max(3,Math.round(2+rtKm([p.lon,p.lat],CHOKES[k].ll)/900)); }
-function ckAvail(p){ return { submarines:availableUnits(p,'submarines'), carrier_fleets:availableUnits(p,'carrier_fleets') }; }
+function ckTravel(k,base){ const p=G.player, o=base?CTRY[base.host]:p; return Math.max(base?1:3,Math.round((base?1:2)+rtKm([o.lon,o.lat],CHOKES[k].ll)/900)); }
+function ckAvail(p,k){ const b=k?bsNavyNear(k):[], n=x=>b.reduce((s,q)=>s+(q.units[x]||0),0); return { submarines:availableUnits(p,'submarines')+n('submarines'), carrier_fleets:availableUnits(p,'carrier_fleets')+n('carrier_fleets') }; }
 function ckOdds(k){ const el=document.getElementById('ck-odds'); if(!el) return; const u={submarines:upkVal('ck-submarines'),carrier_fleets:upkVal('ck-carrier_fleets')}, a=ckNavy(u), d=ckDefence(k,G.player);
   el.innerHTML = a?`Fleet strength <b>${Math.round(a)}</b> against <b>${Math.round(d)}</b> · chance of success <b style="color:${ckFight(a,d)>.6?'var(--green)':ckFight(a,d)>.35?'var(--gold)':'var(--red2)'}">${Math.round(ckFight(a,d)*100)}%</b>`:'Choose the ships to send.'; }
-function ckSend(k){ const p=G.player, H=ckHolder(k), A=ckAvail(p), u={}; ['submarines','carrier_fleets'].forEach(x=>{ const n=Math.min(upkVal('ck-'+x),A[x]); if(n>0) u[x]=n; }); if(!ckNavy(u)) return ckOdds(k);
-  const own=ckOwner(k), war=H!==p && !p.wars.has(H.id), days=ckTravel(k);
+function ckSend(k){ const p=G.player, H=ckHolder(k), A=ckAvail(p,k), u={}; ['submarines','carrier_fleets'].forEach(x=>{ const n=Math.min(upkVal('ck-'+x),A[x]); if(n>0) u[x]=n; }); if(!ckNavy(u)) return ckOdds(k);
+  const own=ckOwner(k), war=H!==p && !p.wars.has(H.id), NB=bsNavyNear(k), need=Object.entries(u).some(([x,n])=>n>NB.reduce((s,q)=>s+(q.units[x]||0),0)), days=need||!NB.length?ckTravel(k):Math.max(...NB.filter(q=>ckNavy(q.units)>0).map(q=>ckTravel(k,q)));
   const go=()=>{ if(war && !p.wars.has(H.id)) declareWar(p,H,true); if(war && !p.wars.has(H.id)) return addEv('w','⚓ Fleet Held Back',`You can't go to war with ${H.name} right now.`);
-    Object.entries(u).forEach(([x,n])=>{ p.mil_units[x]-=n; }); calcMilStrength(p); (G.chokeFleets=G.chokeFleets||[]).push({ k, units:u, depart:G.totalDays, arrive:G.totalDays+days }); addEv('w','⚓ Fleet Under Way',`Your ships reach the ${CHOKES[k].n} in ${days} days.`,`openChoke('${k}')`); ckPanelLive(1); colorMap(); topbarUpdate(); };
+    Object.entries(u).forEach(([x,n])=>{ NB.forEach(q=>{ const t=Math.min(n,q.units[x]||0); q.units[x]=(q.units[x]||0)-t; n-=t; }); p.mil_units[x]-=n; }); calcMilStrength(p); (G.chokeFleets=G.chokeFleets||[]).push({ k, units:u, depart:G.totalDays, arrive:G.totalDays+days }); addEv('w','⚓ Fleet Under Way',`Your ships reach the ${CHOKES[k].n} in ${days} days.`,`openChoke('${k}')`); ckPanelLive(1); colorMap(); topbarUpdate(); };
   if(war) hudConfirm('⚓ Seize the '+CHOKES[k].n+'?',`${H.flag}${H.name} holds it. Sending warships means <b>war with ${H.name}</b>${H.allies?.size?' and possibly its allies':''}.`,'Send the fleet',go,true); else go(); }
 function ckArrive(F){ const p=G.player, k=F.k, S=ckState(k), C=CHOKES[k], H=ckHolder(k), back=()=>{ Object.entries(F.units).forEach(([x,n])=>{ p.mil_units[x]=(p.mil_units[x]||0)+n; }); calcMilStrength(p); };
   if(H===p){ if(S.by===p.id && S.force){ Object.entries(F.units).forEach(([x,n])=>{ S.force[x]=(S.force[x]||0)+n; }); addEv('d','⚓ Reinforced',`More ships have joined your force at the ${C.n}.`); } else { S.by=p.id; S.force=F.units; } ckRefresh(); return; }
@@ -8999,9 +9251,9 @@ function ckRender(){
     if(S.offers.length) act+=`<div class="ck-h">Offers for passage</div>${S.offers.map(o=>{ const c=CTRY[o.id]; return `<div class="ck-r"><span>${c.flag} ${c.name}: <b>${fmtShort(o.amt)}</b> for a year</span><button class="hud-btn pri" onclick="ckAccept('${k}',${o.id})">Accept</button></div>`; }).join('')}`;
   } else if(ckBars(k,S,H,p) && !H.wars.has(p.id)){ const c=ckPassCost(k), rl=(H.rels[p.id]??50); act+=`<div class="ck-box"><button class="hud-btn pri" ${rl<30||p.treasury<c?'disabled':''} onclick="ckBuyPass('${k}')">Buy a year of passage · ${fmtShort(c)}</button><div class="ck-n">${rl<30?`${H.name} won't deal with you: relations are ${Math.round(rl)}, and need to be 30.`:'Covers every ship trading with you.'}</div></div>`; }
   if(F.length) act+=F.map(f=>`<div class="ck-box">⚓ Your fleet arrives in <b>${f.arrive-D} day${f.arrive-D===1?'':'s'}</b>.</div>`).join('');
-  const A=ckAvail(p); if(S.by===p.id && S.force) act+=row('Your force on station',`${S.force.carrier_fleets||0} carriers, ${S.force.submarines||0} submarines`)+`<button class="hud-btn" onclick="ckWithdraw('${k}')">Bring the fleet home</button>`;
+  const A=ckAvail(p,k); if(S.by===p.id && S.force) act+=row('Your force on station',`${S.force.carrier_fleets||0} carriers, ${S.force.submarines||0} submarines`)+`<button class="hud-btn" onclick="ckWithdraw('${k}')">Bring the fleet home</button>`;
   if(!F.length && !p.isLandlocked && !(mine && S.by!==p.id)){ const any=A.submarines+A.carrier_fleets>0;
-    act+=`<details class="ck-d" ${m.querySelector('.ck-d')?.open?'open':''}><summary>${mine?'Send more ships':'Take control with your navy'}</summary>${any?`<div id="ck-units">${unitPickRow({k:'carrier_fleets',ico:'🚢',name:'Carriers',avail:A.carrier_fleets,id:'ck-carrier_fleets',naval:1,onchange:`ckOdds('${k}')`})}${unitPickRow({k:'submarines',ico:'🐋',name:'Submarines',avail:A.submarines,id:'ck-submarines',naval:1,onchange:`ckOdds('${k}')`})}</div>${mine?'':'<div class="ck-n" id="ck-odds">Choose the ships to send.</div>'}<div class="ck-n">Arrives in ${ckTravel(k)} days.${!mine&&!p.wars.has(H.id)?` This means war with ${H.name}.`:''}</div><button class="hud-btn pri" onclick="ckSend('${k}')">Send the fleet</button>`:'<div class="ck-n">You have no carriers or submarines free. Build them in Security › Defense.</div>'}</details>`; }
+    act+=`<details class="ck-d" ${m.querySelector('.ck-d')?.open?'open':''}><summary>${mine?'Send more ships':'Take control with your navy'}</summary>${any?`<div id="ck-units">${unitPickRow({k:'carrier_fleets',ico:'🚢',name:'Carriers',avail:A.carrier_fleets,id:'ck-carrier_fleets',naval:1,onchange:`ckOdds('${k}')`})}${unitPickRow({k:'submarines',ico:'🐋',name:'Submarines',avail:A.submarines,id:'ck-submarines',naval:1,onchange:`ckOdds('${k}')`})}</div>${mine?'':'<div class="ck-n" id="ck-odds">Choose the ships to send.</div>'}<div class="ck-n">Arrives in ${ckTravel(k)} days from home${bsNavyStr(k)>0?`, or ${Math.min(...bsNavyNear(k).filter(q=>ckNavy(q.units)>0).map(q=>ckTravel(k,q)))} from your base nearby`:''}.${!mine&&!p.wars.has(H.id)?` This means war with ${H.name}.`:''}</div><button class="hud-btn pri" onclick="ckSend('${k}')">Send the fleet</button>`:'<div class="ck-n">You have no carriers or submarines free. Build them in Security › Defense.</div>'}</details>`; }
   m.innerHTML=`<div class="hud-modal ck"><div class="hud-modal-h"><span>⚓ Straits and Canals</span><button class="hud-x" aria-label="Close" onclick="closeChoke()">✕</button></div>
     <div class="ck-tabs">${CK_IDS.map(x=>`<button class="${x===k?'on':''}" aria-pressed="${x===k}" onclick="openChoke('${x}')"><i style="background:${ckStatus(x)[1]}"></i>${CHOKES[x].n.replace(/^Strait of /,'')}</button>`).join('')}</div>
     <div class="ck-top"><b>${C.n}</b><span style="color:${col}">${st}</span></div>
@@ -9030,7 +9282,7 @@ function drawChokes(ctx,toCP,k,W,H,p,ts){
 }
 function ckMapTaps(){ const el=document.getElementById('mapsvg'); if(!el||el._ck) return; el._ck=1;
   const hit=e=>{ if(!G._ckHit?.length||!G.player) return null; const b=el.getBoundingClientRect(), x=(e.clientX-b.left)*G.W/b.width, y=(e.clientY-b.top)*G.H/b.height, R=e.pointerType==='touch'||document.body.classList.contains('mob')?19:12; let best=null, bd=R; G._ckHit.forEach(h=>{ const d=Math.hypot(h[1]-x,h[2]-y); if(d<bd){ bd=d; best=h[0]; } }); return best; };
-  el.addEventListener('click',e=>{ const k=hit(e); if(k){ e.stopPropagation(); e.preventDefault(); openChoke(k); } },true);
+  el.addEventListener('click',e=>{ const k=hit(e); if(k){ e.stopPropagation(); e.preventDefault(); if(k.startsWith('b:')) openBase(+k.slice(2)); else openChoke(k); } },true);
   el.addEventListener('mousemove',e=>{ const k=hit(e); el.style.cursor=k?'pointer':''; },{passive:true}); }
 const RT_DAY_KM = { land:250, sea:550 };
 function rtDays(segs){ return segs.reduce((t,sg)=>{ let km=0; for(let i=1;i<sg.pts.length;i++) km+=rtKm(sg.pts[i-1],sg.pts[i]); return t+km/RT_DAY_KM[sg.mode]; },0); }
@@ -9375,7 +9627,7 @@ const LABEL_SHORT = { GBR:'Britain', USA:'USA', ARE:'UAE', CAF:'C.A.R.', COD:'DR
 // redrawn sharp as soon as the view settles.
 const OVL={ war:null, k:1, tx:0, ty:0, sig:'', built:false, pk:0, ptx:0, pty:0, moveT:0 };
 function ovlSig(p){ let h=0; for(const w of G.wars) h=(h*31+w.a*1009+w.b)|0;
-  return `${G._rtV||0}|${G._lblV||0}|${G._frontV||0}|${G._ckV||0}|${G.wars.length}|${h}|${p.wars.size}|${p.allies.size}|${G.selectedCid}|${G.mapStyle}|${G.terrain?1:0}|${G._labelOrder?.length||0}|${THEME.acc}|${G._projV||0}`; }
+  return `${G._rtV||0}|${G._lblV||0}|${G._frontV||0}|${G._ckV||0}|${(G.bases||[]).map(b=>b.host+(b.evict||(b.hit||0)>G.totalDays?'x':'')).join()}|${G.wars.length}|${h}|${p.wars.size}|${p.allies.size}|${G.selectedCid}|${G.mapStyle}|${G.terrain?1:0}|${G._labelOrder?.length||0}|${THEME.acc}|${G._projV||0}`; }
 // Phones: the layer is its own canvas under the map animation, moved by the compositor (no copy per frame).
 // Computers: it's copied onto the map each frame, which is cheapest when the browser draws without a GPU.
 function ovlUseDom(){ return !!(_animMob && _animMob.v); }
@@ -9398,7 +9650,7 @@ function ovlBuild(cv, toCP, k, tx, ty, W, H, p, ts){
   const sx=bw/W, sy=bh/H;
   const x=c.getContext('2d'); x.setTransform(1,0,0,1,0,0); x.clearRect(0,0,c.width,c.height);
   G._dsx=sx; G._dsy=sy;
-  try{ [drawSeaLabels, drawRadarGrid, drawFrontLines, drawWarWeb, drawMapLabels, drawWarTags, drawChokes].forEach(fn=>{ x.setTransform(sx,0,0,sy,0,0); x.globalAlpha=1; try{ fn(x, toCP, k, W, H, p, ts); }catch(e){} }); }
+  try{ [drawSeaLabels, drawRadarGrid, drawFrontLines, drawWarWeb, drawMapLabels, drawWarTags, drawChokes, drawBases].forEach(fn=>{ x.setTransform(sx,0,0,sy,0,0); x.globalAlpha=1; try{ fn(x, toCP, k, W, H, p, ts); }catch(e){} }); }
   finally{ G._dsx=G._dsy=null; }
   OVL.bw=bw; OVL.bh=bh;
   OVL.k=k; OVL.tx=tx; OVL.ty=ty; OVL.sig=ovlSig(p); OVL.built=true; OVL.cw=cv.clientWidth; OVL.ch=cv.clientHeight;
@@ -9837,7 +10089,7 @@ function animFrame(ts){
   }
 
   // ── DEPLOYED FORCES — move along the route at their true position, like trade convoys ──
-  const movers=[...(p.deployedTroops||[]).map(dt=>({dt,from:p,to:CTRY[dt.targetId],friendly:false}))];
+  const movers=[...(p.deployedTroops||[]).map(dt=>({dt,from:CTRY[dt.from]||p,to:CTRY[dt.targetId],friendly:false}))];
   (p.expeditions||[]).forEach(e=>{ if(e.status==='stationed') return; const ally=CTRY[e.allyId]; if(!ally) return;
     const out=e.status==='transit';
     movers.push({ dt:{ units:e.units, depart:e.depart, totalDays:e.totalDays, daysLeft:e.daysLeft, air:e.mode==='air', land:e.mode==='land'?e.path:null }, from:out?p:ally, to:out?ally:p, friendly:true }); });
@@ -9961,7 +10213,7 @@ function milLines(p){ return Math.max(0, p.mil_fac||0); }
 // up to the 300% cap (a quarter of the base time). Carrier: 1 year → 6 months at 20 factories → 3 months at 30.
 const MIL_EFF_PER_FAC = 0.05, MIL_EFF_PER_FAC_HI = 0.20, MIL_EFF_MAX = 3, MIL_EFF_FULL_AT = 30;
 function milEfficiency(p){ const f=p.mil_fac||0; return Math.min(MIL_EFF_MAX, Math.min(f,20)*MIL_EFF_PER_FAC + Math.max(0,f-20)*MIL_EFF_PER_FAC_HI); }
-function milLineSpeed(p){ return 1 + milEfficiency(p) + (p===G.player ? corpMilSpeed() : 0); }
+function milLineSpeed(p){ return 1 + milEfficiency(p) + blocBest(p,'arms') + (p===G.player ? corpMilSpeed() : 0); }
 function milOrderRate(p, active){ return milLines(p) && active ? milLineSpeed(p) : 0; }
 // Every ordered batch builds at the same time (no waiting for a free line): if one batch takes 8 days, so does the next.
 // Factory count sets the speed of every batch (see milEfficiency).
@@ -10267,7 +10519,7 @@ function pauseForModal(){
 }
 function resumeFromModal(){
   // Only resume if no blocking modals are still open
-  const blockingModals = ['gift-terr-modal','pact-call','liberate-modal','lc-wrap','nuke-modal','diplo-req','disband-modal','imf-offer','aid-all-modal','aid-modal','proxy-modal','tips-modal','save-modal','un-lobby','peace-offer','conquest-modal','annex-mgmt-modal','deploy-modal','evov','ministry-modal','infra-modal','refugee-modal','terms-modal','union-modal','ult-reply','gift-modal','pol-modal','disaster-modal','health-modal','wb-loan-modal','loan-give-modal','crisis-popup','un-vote-modal','month-review','hdv-offer'];
+  const blockingModals = ['gift-terr-modal','pact-call','liberate-modal','lc-wrap','nuke-modal','diplo-req','disband-modal','imf-offer','aid-all-modal','aid-modal','proxy-modal','tips-modal','save-modal','un-lobby','peace-offer','conquest-modal','annex-mgmt-modal','deploy-modal','evov','ministry-modal','infra-modal','refugee-modal','terms-modal','conf-modal','union-modal','ult-reply','gift-modal','pol-modal','disaster-modal','health-modal','wb-loan-modal','loan-give-modal','crisis-popup','un-vote-modal','month-review','hdv-offer'];
   const anyOpen = blockingModals.some(id=>{
     const el = document.getElementById(id);
     return el && (el.style.display !== 'none') && (el.offsetParent !== null || el.style.position === 'fixed');
@@ -10388,6 +10640,7 @@ function calcPopGrowth(c){
 function calcMilStrength(c){
   const u = c.mil_units || {};
   let total = VET_UNITS.reduce((s,k)=>s+(u[k]||0)*MIL_STRENGTH_PER[k]*vetStr(c,k),0);
+  if(c===G.player && G.bases?.length) bsForces().forEach(f=>{ VET_UNITS.forEach(k=>{ total+=(f.units[k]||0)*MIL_STRENGTH_PER[k]*vetStr(c,k); }); });   // forces at bases abroad are still yours
   c.mil_strength = Math.round(total * (getMultipliers(c).milStrength || 1) * (1 - garrisonPct(c)) * (c===G.player && imfActive(c) ? IMF_COND.readiness : 1) * (armsEmbargoed(c) ? 0.9 : 1));
   return c.mil_strength;
 }
@@ -10816,7 +11069,7 @@ function* processDayTickGen(){
         // Shortfall is imported at market price — plants keep running, the treasury pays
         const short = needed - have;
         p.nr_stock[pl.fuel] = 0;
-        p.flow.fuelImports += short * marketPrice(pl.fuel) / 1e9;
+        p.flow.fuelImports += short * marketPrice(pl.fuel) / 1e9 * (1-blocBest(p,'fuel'));
         if(!fuelWarned && !p._fuelImportWarned){
           addEv('w','⛽ Importing Fuel',`${pl.ico} ${pl.name} needs more ${pl.fuelIco} ${pl.fuel==='nat_gas'?'natural gas':pl.fuel} than you produce. The shortfall is imported at market price.`);
           fuelWarned = true; p._fuelImportWarned = true;
@@ -11078,6 +11331,7 @@ function* processDayTickGen(){
   leaderPeaceTick(p);
   aiCovertOps(p); yield;
   try{ tickChokes(p); }catch(e){ console.warn('straits',e); }
+  try{ tickBases(p); }catch(e){ console.warn('bases',e); }
   tickShipments(p);
   processDailyExports(p); yield;
   (p.goodsValueHist = p.goodsValueHist || []).push(goodsStockValue(p));
@@ -11798,6 +12052,7 @@ function renderMilitary(){
     </div>` : '';
   document.getElementById('lp-military').innerHTML = `
     ${expHtml}
+    ${bsMilSection()}
     <div class="prod-sub">
       <div style="display:flex;justify-content:space-between;align-items:center;">
         <span>⚔️ Military Command</span>
@@ -13101,7 +13356,7 @@ function diploCard(p, c, inline=false){
           <button class="eab primary" onclick="openDeployModal(${c.id})">🪖 Deploy Troops</button>
           <button class="eab gold" onclick="playerProvideAid(${c.id})">🎁 Provide Aid</button>
           <button class="eab success" onclick="playerSueForPeace(${c.id})" title="Free. Chance = their relations with you ÷ 80 (5–95%)">🕊️ Sue for Peace (${Math.round(peaceChance(p,c)*100)}%)</button>
-          <button class="eab gold" onclick="openPeaceTerms(${c.id})" title="Dictate land, reparations, disarmament, regime change or puppet status">📜 Peace Terms</button>
+          <button class="eab gold" onclick="openConference(${c.id})" title="Sit down with them, their allies and yours: ask, offer and settle the war">🕊️ Peace Conference</button>
         </div>
 
       </div>`;
@@ -13143,7 +13398,7 @@ function diploCard(p, c, inline=false){
       ? `<button class="eab success" onclick="breakTrade('${c.abbr}')" title="Click to end this trade route">✓ Trade Active${isAlly?` · ally +${Math.round(ALLY_TRADE_BONUS*100)}%`:''} · End</button>`
       : (pend('trade') || `<button class="eab primary" onclick="embassyAction('${c.abbr}','trade')">📦 Open Trade · ${ed}d${isAlly?` <span style="font-size:var(--fs-xs);">(ally +${Math.round(ALLY_TRADE_BONUS*100)}%)</span>`:''}</button>`);
 
-    actions = `${allyBtn}${pactBtn}${tradeBtn}
+    actions = `${allyBtn}${pactBtn}${tradeBtn}${bsBtn(c)}
       <button class="eab gold" onclick="playerProvideAid(${c.id})">🎁 Provide Aid</button><button class="eab gold" onclick="openGiftModal(${c.id})" title="Give units, resources, goods or nukes">🎖️ Gift</button>${giftTerritoryBtn(c)}
       <button class="eab" style="border-color:var(--red);color:var(--red2);background:rgba(255,77,94,.08);" onclick="denounceCountry(${c.id})">📢 Denounce</button>
       <button class="eab danger" onclick="pDiplo(${c.id},'war')">⚔️ War</button>`;
@@ -16205,6 +16460,7 @@ function renderBudgetSection(p){
     ['📦 Export Revenue (on delivery, 30-day avg)', I.exports, 'var(--green)'],
     ['🏪 Domestic Sales (state goods)', I.domesticSales, 'var(--green)'],
     ['⚓ Strait & Canal Tolls',        I.straits,      'var(--green)'],
+    ['🏕️ Rent From Foreign Bases',     I.foreignBases,   'var(--green)'],
     ['📈 Foreign Bond Coupons',        I.bondCoupons,   'var(--green)'],
     ['🏝️ Tourism Levy (growth since 2010)', I.tourism,  'var(--green)'],
     [`🏴 Annexed Lands — Taxes (${b.annexed.n} · ${fmtPeopleM(b.annexed.pop)} people${b.annexed.revolts?` · ${b.annexed.revolts} in revolt`:''})`, I.annexedTaxes, 'var(--green)'],
@@ -16232,6 +16488,7 @@ function renderBudgetSection(p){
     [`💳 Debt Interest (${(p.fiscal?.rate??5).toFixed(1)}%/yr on $${Math.round(p.debt||0)}B)`, E.debt, 'var(--red2)', 1],
     [`📜 Crisis Liability Repayment (${(p.eventDebts||[]).length})`, E.eventDebt, 'var(--gold)', 1],
     [`🕵️ Embedded Agents (${Object.keys(p.intel?.embeds||{}).length})`, E.intelAgents, 'var(--gold)', 1],
+    [`🏕️ Overseas Bases (${(G.bases||[]).length})`, E.bases, 'var(--gold)', 1],
     [`🎩 Ambassadors (${Object.keys(p.ambassadors||{}).length})`, E.ambassadors, 'var(--gold)', 1],
     [`🏭 Military Factories (${p.mil_fac||0})`, E.milFactories, 'var(--red2)', 1],
     [`🏟️ Sporting Event Preparations`, E.sportsEvents, 'var(--gold)', 1],
@@ -16986,11 +17243,12 @@ function runIntelOp(opId, targetId){
 // ═══════════════════════════════════════════════════════════════════
 //   TROOP DEPLOYMENT SYSTEM
 // ═══════════════════════════════════════════════════════════════════
-function openDeployModal(targetId){
+function openDeployModal(targetId, from){
   const p=G.player, c=CTRY[targetId]; if(!p||!c) return;
-  const u=p.mil_units;
+  const B=from!=null?bsAt(from):null, orig=B?CTRY[from]:null, u=B?B.units:p.mil_units; document.getElementById('deploy-modal')?.remove();
+  const spots=(G.bases||[]).filter(b=>bsCount(b.units)>0);
   const units=[
-    {k:'ground_troops',ico:'🪖',n:'Ground Troops'+(garrisonPct(p)?` (${Math.round(garrisonPct(p)*100)}% on garrison duty)`:''),count:availableUnits(p,'ground_troops')},
+    {k:'ground_troops',ico:'🪖',n:'Ground Troops'+(!B&&garrisonPct(p)?` (${Math.round(garrisonPct(p)*100)}% on garrison duty)`:''),count:B?(u.ground_troops||0):availableUnits(p,'ground_troops')},
     {k:'artillery',ico:'💣',n:'Artillery',count:u.artillery||0},
     {k:'mechanized_vehicles',ico:'🚒',n:'Mechanized',count:u.mechanized_vehicles||0},
     {k:'fighters',ico:'✈️',n:'Fighters',count:u.fighters||0},
@@ -17001,18 +17259,19 @@ function openDeployModal(targetId){
     ]:[]),
   ];
   // Travel days follow the real route (roads overland, shipping lanes at sea)
-  const tt=troopTravel(p,c,null);
+  const tt=troopTravel(p,c,null,orig);
   const travelDays=tt.days;
 
   const rows=units.map(u=>unitPickRow({ id:'dep-'+u.k, k:u.k, ico:u.ico, name:u.n, avail:u.count, onchange:`updateDeployOdds(${targetId})` })).join('');
 
   const modal=document.createElement('div');
-  modal.id='deploy-modal';
+  modal.id='deploy-modal'; modal._from=B?from:null;
   modal.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9999;display:flex;align-items:center;justify-content:center;';
   modal.innerHTML=`
     <div style="background:var(--bg2);border:1px solid var(--red2);border-radius:6px;padding:20px;width:420px;max-height:85vh;overflow-y:auto;box-shadow:0 0 40px rgba(200,50,50,.25);">
       <div style="font-family:AtlasIco,'IBM Plex Sans Condensed',sans-serif;font-weight:600;font-size:var(--fs-lg);color:var(--red2);font-weight:700;margin-bottom:2px;">⚔️ Deploy Troops to ${c.flag}${c.name}</div>
       <div id="dep-travel" style="font-size:var(--fs-sm);color:var(--text3);margin-bottom:10px;">${troopTravelText(tt)} · Units leave your roster until they arrive and fight</div>
+      ${spots.length?`<div class="ck-chips"><button class="${B?'':'on2'}" aria-pressed="${!B}" onclick="openDeployModal(${targetId})">🏠 Home · ${troopTravel(p,c,null).days}d</button>${spots.map(b=>`<button class="${from===b.host?'on2':''}" aria-pressed="${from===b.host}" onclick="openDeployModal(${targetId},${b.host})">🏕️ ${CTRY[b.host].name} · ${troopTravel(p,c,null,CTRY[b.host]).days}d</button>`).join('')}</div>`:''}
       ${upkQuick('deploy-modal',`updateDeployOdds(${targetId})`)}
       <button onclick="deployFillAll()" hidden style="width:100%;margin-bottom:12px;padding:7px;background:rgba(255,80,80,.12);border:1px solid var(--red2);color:var(--red2);font-family:AtlasIco,'IBM Plex Sans Condensed',sans-serif;font-size:var(--fs-md);font-weight:700;border-radius:3px;cursor:pointer;letter-spacing:.05em;text-transform:uppercase;">
         ⚔️ Deploy ALL Troops
@@ -17033,7 +17292,7 @@ function updateDeployOdds(targetId){
   const u={}; ['ground_troops','artillery','mechanized_vehicles','fighters','bombers','submarines','carrier_fleets'].forEach(k=>{ u[k]=upkVal('dep-'+k); });
   const pct=Math.round(battleOdds(unitsStrength(u),c)*100);
   const sel=Object.fromEntries(Object.entries(u).filter(([,v])=>v>0)), tEl=document.getElementById('dep-travel');
-  if(tEl && Object.keys(sel).length) tEl.textContent=troopTravelText(troopTravel(G.player,c,sel))+' · Units leave your roster until they arrive and fight';
+  if(tEl && Object.keys(sel).length) tEl.textContent=troopTravelText(troopTravel(G.player,c,sel,CTRY[document.getElementById('deploy-modal')?._from]))+' · Units leave your roster until they arrive and fight';
   const col=pct>=65?'var(--green)':pct>=40?'var(--gold)':'var(--red2)';
   el.innerHTML=`Success rate: <b style="color:${col}">${pct}%</b> · Win → annex, vassalise or release · Lose → pay 10% of treasury, war continues`;
 }
@@ -17051,15 +17310,16 @@ function troopBoosts(p){
   const fx=infraFx(p);
   return { land:fx?.troopLand||0, sea:fx?.troopSea||0, air:fx?.air||0 };
 }
-function troopTravel(p, c, units){
+function troopTravel(p, c, units, from){
+  const o=from||p;                                      // where they set out from: home, or a base
   const airOnly = units && Object.keys(units).length && Object.keys(units).every(k=>['fighters','bombers'].includes(k));
   const b=troopBoosts(p);
   if(airOnly){
-    const km=d3.geoDistance([p.lon,p.lat],[c.lon,c.lat])*6371;
+    const km=d3.geoDistance([o.lon,o.lat],[c.lon,c.lat])*6371;
     return { days:Math.max(1,Math.round(1+km/(TROOP_SPEED.air*(1+b.air)))), km, seaKm:0, landKm:0, air:true };
   }
-  let route=null; try{ route=getTradeRoute(p,c); }catch(e){}
-  const km=route?.km || d3.geoDistance([p.lon,p.lat],[c.lon,c.lat])*6371;
+  let route=null; try{ route=getTradeRoute(o,c); }catch(e){}
+  const km=route?.km || d3.geoDistance([o.lon,o.lat],[c.lon,c.lat])*6371;
   const seaKm=route?.seaKm ?? 0, landKm=km-seaKm;
   const days=Math.max(2, Math.round(TROOP_SPEED.mobilise + landKm/(TROOP_SPEED.land*(1+b.land)) + seaKm/(TROOP_SPEED.sea*(1+b.sea))));
   return { days, km, seaKm, landKm, air:false };
@@ -17074,19 +17334,19 @@ function confirmDeploy(targetId, travelDays){
   // Collect values from the modal element itself BEFORE removing it
   const modal = document.getElementById('deploy-modal');
   const unitKeys=['ground_troops','artillery','mechanized_vehicles','fighters','bombers','submarines','carrier_fleets'];
-  const sent={};
+  const sent={}, from=modal?._from??null, B=from!=null?bsAt(from):null, pool=B?B.units:p.mil_units;
   let any=false;
   unitKeys.forEach(k=>{
     const el = modal ? modal.querySelector('[id="dep-'+k+'"]') : null;
-    const v = Math.min(parseInt(String(el?.value||'0').replace(/[^0-9]/g,''),10)||0, availableUnits(p,k));
-    if(v>0){ sent[k]=v; p.mil_units[k]=Math.max(0,(p.mil_units[k]||0)-v); any=true; }
+    const v = Math.min(parseInt(String(el?.value||'0').replace(/[^0-9]/g,''),10)||0, B?(pool[k]||0):availableUnits(p,k));
+    if(v>0){ sent[k]=v; pool[k]=Math.max(0,(pool[k]||0)-v); any=true; }
   });
   // Now safe to remove the modal
   modal?.remove(); resumeFromModal();
   if(!any){ addEv('w','⚠️','Select at least one unit to deploy.'); return; }
   calcMilStrength(p);
-  const tt=troopTravel(p,c,sent); travelDays=tt.days;
-  const deploy={ targetId, units:sent, daysLeft:travelDays, totalDays:travelDays, depart:G.totalDays, air:tt.air };
+  const tt=troopTravel(p,c,sent,B?CTRY[from]:null); travelDays=tt.days;
+  const deploy={ targetId, units:sent, daysLeft:travelDays, totalDays:travelDays, depart:G.totalDays, air:tt.air, ...(B?{from}:{}) };
   if(!p.deployedTroops) p.deployedTroops=[];
   p.deployedTroops.push(deploy);
   const total=Object.values(sent).reduce((s,v)=>s+v,0);
@@ -17109,7 +17369,8 @@ function tickDeployedTroops(p){
       Object.entries(dt.units||{}).forEach(([k,n])=>{ p.mil_units[k]=(p.mil_units[k]||0)+n; }); calcMilStrength(p);
       addEv('i','🪖 Troops Home',`The war with ${enemy.name} is over: the force sent there has returned home.`); return; }
     // Battle resolution on arrival
-    resolveBattle(p, enemy, dt.units);
+    const was={...p.mil_units}; resolveBattle(p, enemy, dt.units);
+    const B=dt.from!=null?bsAt(dt.from):null; if(B){ Object.keys(dt.units).forEach(k=>{ const n=(p.mil_units[k]||0)-(was[k]||0); if(n>0){ p.mil_units[k]-=n; B.units[k]=(B.units[k]||0)+n; } }); calcMilStrength(p); }   // survivors go back to their base
   });
 }
 
@@ -17286,6 +17547,7 @@ function resolveBattle(attacker, defender, sentUnits){
   gainXP(defender, null, VET.battleXP + (won?0:VET.winXP));
   const atkLoss = (won ? 0.10+Math.random()*0.15 : 0.30+Math.random()*0.25)*stratLossMul(attacker,defender);
   const defLoss = Math.min(0.9,(won ? 0.45+Math.random()*0.30 : 0.10+Math.random()*0.15)*stratLossMul(defender,attacker));
+  powTake(won?attacker:defender, won?defender:attacker, won?(defender.mil_units.ground_troops||0)*defLoss:(sentUnits.ground_troops||0)*atkLoss);
   Object.keys(sentUnits).forEach(k=>{ attacker.mil_units[k]=(attacker.mil_units[k]||0)+Math.round((sentUnits[k]||0)*(1-atkLoss)); });
   COMBAT_UNITS.forEach(k=>{ defender.mil_units[k]=Math.max(0,Math.round((defender.mil_units[k]||0)*(1-defLoss))); });
   calcMilStrength(attacker); calcMilStrength(defender);
@@ -18127,7 +18389,7 @@ function availableUnits(c,k){ return Math.floor((c.mil_units?.[k]||0) * (k==='gr
 // ── AI BATTLES (weekly per war). Player attacks via the Deploy screen instead. ──
 function aiBattle(att, def){
   queueWarStrikes(att, def, 'battle');
-  const eA=expStrength(att,def), eD=expStrength(def,att);
+  const eA=expStrength(att,def), bH=bsHelp(def,att), eD=expStrength(def,att)+bH;
   const aS=((att.mil_strength||0)+eA)*stratAtkMul(att,def), dS=Math.max(1,((def.mil_strength||1)+eD)*stratDefMul(def,att));
   const ratio = winChance(aS, dS);
   const won = Math.random() < ratio;
@@ -18136,12 +18398,13 @@ function aiBattle(att, def){
   shiftFront(att, def, won ? (warStrat(att,warOf(att,def))==='blitz'?FRONT.aiWin*1.35:FRONT.aiWin) : FRONT.aiLoss);
   if(def===G.player && won) (att.battleWins=att.battleWins||{})[def.id]=(att.battleWins[def.id]||0)+1;
   if(att===G.player || (!won && def===G.player)) (def.battleWins=def.battleWins||{})[att.id]=(def.battleWins[att.id]||0)+(won?0:1);
+  powTake(won?att:def, won?def:att, won?(def.mil_units.ground_troops||0)*defLoss:(att.mil_units.ground_troops||0)*atkLoss);
   COMBAT_UNITS.forEach(k=>{
     att.mil_units[k]=Math.round((att.mil_units[k]||0)*(1-atkLoss));
     def.mil_units[k]=Math.round((def.mil_units[k]||0)*(1-defLoss));
   });
   calcMilStrength(att); calcMilStrength(def);
-  if(eA) expLosses(att,def,atkLoss,won); if(eD) expLosses(def,att,defLoss,!won);
+  if(eA) expLosses(att,def,atkLoss,won); if(eD) expLosses(def,att,defLoss,!won); if(bH) bsHelpLoss(def,att,defLoss,!won);
   gainXP(att, null, VET.battleXP + (won?VET.winXP:0));
   gainXP(def, null, VET.battleXP + (won?0:VET.winXP));
   (G.player?.expeditions||[]).forEach(e=>{ if(e.status!=='stationed') return;
@@ -18205,7 +18468,7 @@ function setWarStrat(tid, s){
 }
 // Battle modifiers from strategy (and cyber attacks on command networks)
 function c4iMul(c){ return ((c?.c4iUntil||0)>G.totalDays ? 0.8 : 1) * ((c?.blindUntil||0)>G.totalDays ? 0.9 : 1); }   // cyber-hit command, or satellites shot down
-function stratAtkMul(att, def){ const w=warOf(att,def); return (warStrat(att,w)==='blitz'?1.25:1)*c4iMul(att); }
+function stratAtkMul(att, def){ const w=warOf(att,def); return (warStrat(att,w)==='blitz'?1.25:1)*c4iMul(att)*bsAtkMul(att,def); }
 function stratDefMul(def, att){ const w=warOf(att,def); return (warStrat(def,w)==='defend'?1.2:1)*c4iMul(def); }
 function stratLossMul(c, opp){ const s=warStrat(c, warOf(c,opp)); return s==='blitz'?1.3 : s==='siege'?0.7 : 1; }
 // Daily: the front creeps, and each side's strategy wears the other down
@@ -21387,34 +21650,43 @@ const EUROPE_REGIONS = new Set(['W.Europe','E.Europe','S.Europe']);
 const COALITIONS = {
   NATO:     { name:'NATO', ico:'🛡️', color:'#4a8eff', defence:true,  unanimous:true,  threshold:62,
               desc:'North Atlantic military alliance. Mutual defence: an attack on one is an attack on all.',
+              trade:{ rev:0.06, freight:0.10, arms:0.15, growthPerMember:0.00005, growthCap:0.001 },
               region:'Europe & North America', eligible:c=>EUROPE_REGIONS.has(c.region)||['USA','CAN','TUR'].includes(c.abbr) },
   EU:       { name:'European Union', ico:'🇪🇺', color:'#f0c040', defence:false, unanimous:true,  threshold:65,
               desc:'Political and economic union of European states.',
+              trade:{ rev:0.15, freight:0.35, growthPerMember:0.00006, growthCap:0.0015 },
               region:'Europe', eligible:c=>EUROPE_REGIONS.has(c.region)||['CYP','TUR'].includes(c.abbr) },
   SCO:      { name:'Shanghai Cooperation Org.', ico:'🐉', color:'#e07030', defence:false, unanimous:true, threshold:55,
-              desc:'Eurasian political, economic and security grouping led by China and Russia. Trade bloc: exports between members earn +10%, ship with 25% lower freight, and every fellow member adds to GDP growth.',
+              desc:'Eurasian political, economic and security grouping led by China and Russia.',
               trade:{ rev:0.10, freight:0.25, growthPerMember:0.0006, growthCap:0.004 },
               region:'Central, South & East Asia', eligible:c=>['C.Asia','E.Asia','S.Asia'].includes(c.region)||['RUS','IRN','MNG','BLR'].includes(c.abbr) },
   GCC:      { name:'Gulf Cooperation Council', ico:'🐪', color:'#26c44a', defence:true, unanimous:true, threshold:65,
               desc:'Arabian Gulf monarchies. Economic union and the Peninsula Shield defence force.',
+              trade:{ rev:0.12, freight:0.30, growthPerMember:0.0003, growthCap:0.0015 },
               region:'Arabian Peninsula', eligible:c=>['SAU','ARE','KWT','QAT','BHR','OMN','YEM','JOR','MAR'].includes(c.abbr) },
   ARAB:     { name:'Arab League', ico:'🌙', color:'#40c870', defence:false, unanimous:false, threshold:52,
               desc:'Regional organisation of Arab states.',
+              trade:{ rev:0.07, freight:0.15, growthPerMember:0.00004, growthCap:0.0008 },
               region:'Arab world', eligible:c=>BLOCS_2010.ARAB.includes(c.abbr) },
   ASEAN:    { name:'ASEAN', ico:'🌏', color:'#00c8c8', defence:false, unanimous:true,  threshold:58,
               desc:'Association of Southeast Asian Nations.',
+              trade:{ rev:0.10, freight:0.20, growthPerMember:0.00015, growthCap:0.0015 },
               region:'Southeast Asia', eligible:c=>c.region==='SE.Asia'||['TLS','PNG'].includes(c.abbr) },
   AU:       { name:'African Union', ico:'🌍', color:'#c8a84b', defence:false, unanimous:false, threshold:48,
               desc:'Continental union of African states.',
+              trade:{ rev:0.05, freight:0.10, growthPerMember:0.00002, growthCap:0.001 },
               region:'Africa', eligible:c=>AFRICAN_REGIONS.has(c.region) },
   MERCOSUR: { name:'Mercosur', ico:'🌎', color:'#a070f0', defence:false, unanimous:true,  threshold:60,
               desc:'South American common market.',
+              trade:{ rev:0.10, freight:0.20, growthPerMember:0.0003, growthCap:0.0015 },
               region:'South America', eligible:c=>c.region==='S.America' },
   OIC:      { name:'Org. of Islamic Cooperation', ico:'☪️', color:'#26c44a', defence:false, unanimous:false, threshold:50,
               desc:'57-nation body representing the Muslim world; the second-largest intergovernmental organisation after the UN.',
+              trade:{ rev:0.06, freight:0.10, fuel:0.10, growthPerMember:0.00002, growthCap:0.001 },
               region:'Muslim-majority & significant-Muslim states', eligible:c=>c.religion==='islam'||BLOCS_2010.OIC.includes(c.abbr) },
   ALBA:     { name:'ALBA', ico:'✊', color:'#ff5555', defence:false, unanimous:false, threshold:60,
               desc:'Bolivarian Alliance of left-leaning Latin American and Caribbean states.',
+              trade:{ rev:0.08, freight:0.15, fuel:0.15, growthPerMember:0.0002, growthCap:0.0015 },
               region:'Latin America & Caribbean', eligible:c=>c.region==='S.America'||(c.region==='N.America'&&!['USA','CAN'].includes(c.abbr)) },
 };
 const COALITION_REL_BONUS = 12;     // lasting relations boost between members
@@ -21648,6 +21920,7 @@ function renderCoalitions(){
         ${action}
       </div>
       <div style="font-size:var(--fs-xs);color:var(--text3);margin-top:4px;">${C.desc} ${C.unanimous?'Admission needs every member’s consent.':'Admission by majority.'}</div>
+      ${blocPerkHTML(p,k)}
       ${odds?`<div style="font-size:var(--fs-xs);margin-top:3px;">Support ${Math.round(r.avg)} / ${C.threshold} needed · <b style="color:${odds[1]}">${odds[0]}</b>${r.blockers.length&&C.unanimous?` · would block: ${r.blockers.slice(0,4).map(v=>v.m.flag).join(' ')}${r.blockers.length>4?' +'+(r.blockers.length-4):''}`:''}</div>`:''}
       ${open?`<div style="margin-top:6px;max-height:260px;overflow-y:auto;">${rows||'<div style="font-size:var(--fs-xs);color:var(--text3)">No members</div>'}</div>`:''}
     </div>`;
@@ -21657,7 +21930,7 @@ function renderCoalitions(){
     <div class="sec">🤝 Coalitions</div>
     <div style="font-size:var(--fs-xs);color:var(--text3);margin-bottom:8px;">
       You belong to: ${mine.length?mine.map(k=>COALITIONS[k].ico+' '+escHtml(COALITIONS[k].name)).join(', '):'none'}.
-      Membership raises relations with every member${mine.some(k=>COALITIONS[k].defence)?' and your defence blocs will fight for you':''}. Members back each other in UN votes.
+      Membership raises relations with every member${mine.some(k=>COALITIONS[k].defence)?' and your defence blocs will fight for you':''}. Members back each other in UN votes and trade on better terms.
       Click a coalition to see its members.
     </div>
     ${renderCustomCoalitionCard()}
@@ -22301,7 +22574,7 @@ const SAVE_SLOTS = ['auto','slot1','slot2','slot3'];
 const SAVE_SLOT_NAME = { auto:'Autosave', slot1:'Slot 1', slot2:'Slot 2', slot3:'Slot 3' };
 const LS_PREFIX = 'dominion_save_';
 const CLOUD_CHUNK = 180000;                         // chars per cloud document (cap is 256 KiB)
-const G_SAVE_KEYS = ['choke','chokeFleets','chokeOil','chokeGas','econ','space','ctryNews','unBlocks','sport','unActive','climateAccord','year','month','day','totalDays','wars','trades','market','foodPriceMultiplier','unResolutions','unHistory','unLastProposal','worldGdp0',
+const G_SAVE_KEYS = ['bases','guests','hostOffer','baseTried','pows','choke','chokeFleets','chokeOil','chokeGas','econ','space','ctryNews','unBlocks','sport','unActive','climateAccord','year','month','day','totalDays','wars','trades','market','foodPriceMultiplier','unResolutions','unHistory','unLastProposal','worldGdp0',
   'imfLoans','playerLoans','aiLoanRequests','un','customDissolved','customInvites','coalitions','coalitionApps','markets',
   'goodsMarket','monthStart','autoPauseMonthly','_budgetPeriod','intelTargetId','playerTitle','ceasefires','_rivalsV186'];
 const COUNTRY_SKIP = new Set(['_ports','_bud','_budDay','_budget','_pv','_pvV','_infraFx','_infraFxDay','_iv','_ivDay']);           // rebuilt on demand
@@ -22508,7 +22781,7 @@ async function loadGame(slot, fromObj){
       const sane=base[c.id]*Math.pow(1.12,yrs);                        // even a boom economy grows ~12% a year at most
       if(c.gdp > sane*3){ fixed.push(`${c.name} ${fmtShort(c.gdp)} → ${fmtShort(sane)}`); c.gdp=sane; } });
     if(fixed.length) setTimeout(()=>addEv('i','📊 Economies Corrected',`Aid had inflated some economies far beyond what they could absorb: ${fixed.slice(0,6).join(', ')}${fixed.length>6?` and ${fixed.length-6} more`:''}.`),1200); }   // capitals from the current data (older saves had a few map centres)
-  G.choke={}; G.chokeFleets=[]; G.chokeOil=0; G.chokeGas=0; Object.assign(G, st.g); G._ckSig=null; G._ckLive=[]; closeChoke();
+  G.bases=[]; G.guests=[]; G.hostOffer=null; G.baseTried={}; G.pows={}; closeBase(); G.choke={}; G.chokeFleets=[]; G.chokeOil=0; G.chokeGas=0; Object.assign(G, st.g); G._ckSig=null; G._ckLive=[]; closeChoke();
   ['CSTO'].forEach(k=>{ if(G.coalitions) delete G.coalitions[k]; if(G.coalitionApps) delete G.coalitionApps[k]; });   // retired organisations
   // Older saves: states freed before the fresh-start rule lose their old army, nukes and P5 seat once
   CLIST.forEach(t=>{ if(t.annexedOn && !t.annexedBy && t.freedOn==null){ freshStartState(t, null); } });
@@ -22900,7 +23173,7 @@ document.addEventListener('DOMContentLoaded', mobileSetup);
 // ═══ ANDROID APP: version stamp and self-update ═══
 // The same page runs on claude.ai and inside the Android app (window.AtlasApp). In the app it checks the
 // update server on start (and from the menu), downloads a newer game file and offers to restart into it.
-const ATLAS_BUILD = 239;
+const ATLAS_BUILD = 240;
 // ── PC / Mac app: the game's own website (GitHub Pages) installs as a desktop app from Chrome or Edge ──
 const IS_WEBAPP = /\.github\.io$/i.test(location.hostname);
 const IS_INSTALLED = (()=>{ try{ return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches; }catch(e){ return false; } })();
