@@ -1,7 +1,7 @@
 {
-  "version": 241,
+  "version": 242,
   "file": "index.html",
   "minApp": 1,
   "apk": "https://github.com/IronMuttz/Project-A.T.L.A.S/raw/main/ATLAS.apk",
-  "notes": "Bloc trade bonuses now add up. If you share two or more blocs with a country, you get every bloc's export bonus and freight cut with them: for example OIC and SCO together give +16% on exports and about a third off freight. Also new recently: overseas bases, peace conferences, and straits and canals."
+  "notes": "Interface colours are back and nicer. Settings now has eight themes: Blue, Lagoon, Emerald, Violet, Rose, Coral, Amber and Graphite, plus Custom, where you pick any colour and the game mixes the rest to match. Each one tints the glass panels, buttons, highlights and text together."
 }
