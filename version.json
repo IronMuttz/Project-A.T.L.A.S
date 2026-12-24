@@ -1,7 +1,7 @@
 {
-  "version": 233,
+  "version": 234,
   "file": "index.html",
   "minApp": 1,
   "apk": "https://github.com/IronMuttz/Project-A.T.L.A.S/raw/main/ATLAS.apk",
-  "notes": "New satellite map, now the default: NASA imagery fused with high-resolution relief, so mountains, rivers, coasts and the sea floor stay sharp as you zoom in. Borders and coastlines are about three times more detailed, and your realm has one gold outline with no lines between lands you've annexed. Extra-sharp map tiles load as you zoom and are kept for offline play. The map button still switches to Political and Radar."
+  "notes": "New look: modern frosted-glass panels in neutral dark, softer colours, rounded cards and cleaner headings. One matching set of line icons replaces the emoji everywhere, including on the map. The 13 tabs are now in four groups (Nation, Economy, World, Security), and each group reopens the page you last used. The top bar names each resource on wide screens and dims the ones you don't have. Other interface colours are still in Settings."
 }
