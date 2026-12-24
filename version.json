@@ -1,7 +1,7 @@
 {
-  "version": 240,
+  "version": 241,
   "file": "index.html",
   "minApp": 1,
   "apk": "https://github.com/IronMuttz/Project-A.T.L.A.S/raw/main/ATLAS.apk",
-  "notes": "Three additions. Overseas bases: lease land abroad, build a port, airfield or barracks, and launch attacks or reach straits from there. Hosts can raise the rent or ask you to leave, and other powers may ask for a base in your country. Peace conferences: sit down with the enemy and its allies, ask and offer, get counter-offers, choose a host, exchange prisoners and share the spoils with whoever fought beside you. Bloc trade: NATO, the OIC, EU, GCC, ASEAN and the rest now give members better export prices and cheaper freight, and some add cheaper fuel or faster weapons."
+  "notes": "Bloc trade bonuses now add up. If you share two or more blocs with a country, you get every bloc's export bonus and freight cut with them: for example OIC and SCO together give +16% on exports and about a third off freight. Also new recently: overseas bases, peace conferences, and straits and canals."
 }

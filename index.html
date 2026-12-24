@@ -8936,7 +8936,7 @@ function drawBases(ctx,toCP,k,W,H,p){
 // ══ WHAT EACH BLOC GIVES ITS MEMBERS (v240) ══
 function blocPerks(C){ const t=C.trade, L=[]; if(!t) return L; L.push(`+${Math.round(t.rev*100)}% on exports to members`); if(t.freight) L.push(`${Math.round(t.freight*100)}% cheaper freight`); if(t.fuel) L.push(`Fuel imports ${Math.round(t.fuel*100)}% cheaper`); if(t.arms) L.push(`Weapons build ${Math.round(t.arms*100)}% faster`); if(t.growthCap) L.push('Faster growth'); return L; }
 function blocBest(c,f){ let v=0; if(!G.coalitions) return 0; Object.entries(COALITIONS).forEach(([k,C])=>{ if(C.trade?.[f]>v && inCoalition(c,k)) v=C.trade[f]; }); return v; }
-function blocWorth(p,k){ const C=COALITIONS[k]; if(!C?.trade) return 0; const exp=(p.exportRevAvg||0)*365; let sh=0; coalitionMembers(k).forEach(c=>{ if(c!==p&&p.trades.has(c.id)&&tradeBloc(p,c)?.key===k) sh+=p.tradeLedger?.[c.abbr]?.share||0; }); return exp*sh*C.trade.rev/(1+C.trade.rev); }
+function blocWorth(p,k){ const C=COALITIONS[k]; if(!C?.trade) return 0; const own=C.trade.rev+(C.currency?BLOC_CURRENCY.rev:0); let v=0; coalitionMembers(k).forEach(c=>{ if(c===p||!p.trades.has(c.id)) return; const b=tradeBloc(p,c); if(b?.keys.includes(k)) v+=(p.tradeLedger?.[c.abbr]?.share||0)*own/(1+b.rev); }); return (p.exportRevAvg||0)*365*v; }
 function blocOpenable(p,k){ return coalitionMembers(k).filter(c=>c!==p && !p.trades.has(c.id) && getDiplo(p,c.abbr).embassyStatus==='active' && (c.rels[p.id]??50)>=TRADE_MIN_REL && !pendingMission(p,c.abbr,'trade') && !tradeBlocked(p,c) && !p.wars.has(c.id)); }
 function blocOpenTrade(k){ const p=G.player, L=blocOpenable(p,k); L.forEach(c=>{ try{ embassyAction(c.abbr,'trade'); }catch(e){} }); addEv('d',`${COALITIONS[k].ico} Trade Talks`,`Envoys are on their way to open trade with ${L.length} ${COALITIONS[k].name} member${L.length===1?'':'s'}.`); renderCoalitions(); }
 function blocPerkHTML(p,k){ const C=COALITIONS[k], P=blocPerks(C); if(!P.length) return ''; const mem=inCoalition(p,k), w=mem?blocWorth(p,k):0, o=mem?blocOpenable(p,k):[];
@@ -11009,12 +11009,13 @@ function shipmentsTo(p, id){ return (p.shipments||[]).filter(s=>s.to===id); }
 const ALLY_TRADE_BONUS = 0.15;   // allies pay 15% more for your exports and buy more of them
 function isTradeAlly(p, ct){ return p.allies?.has(ct.id) || p.diplomacy?.[ct.abbr]?.relationship==='ally'; }
 // Economic blocs (e.g. the SCO): members trading with each other get better prices and cheaper freight
-function tradeBloc(p, ct){
-  let best=null;
+function tradeBloc(p, ct){                        // every bloc you share adds up: export prices are summed, freight cuts compound
+  let out=null, left=1;
   Object.entries(COALITIONS).forEach(([k,co])=>{ if(!co.trade || !inCoalition(p,k) || !inCoalition(ct,k)) return;
     const rv=co.trade.rev+(co.currency?BLOC_CURRENCY.rev:0), fr=(co.trade.freight||0)+(co.currency?BLOC_CURRENCY.freight:0);
-    if(!best || rv>best.rev) best={ key:k, name:co.name, ico:co.ico, rev:rv, freight:fr }; });
-  return best;
+    left*=1-Math.min(.9,fr); if(!out) out={ keys:[], name:'', ico:'', rev:0, freight:0 };
+    out.keys.push(k); out.name+=(out.name?' + ':'')+co.name; out.ico+=co.ico; out.rev+=rv; out.freight=1-left; });
+  return out;
 }
 // GDP growth from belonging to a trade bloc: grows with the number of fellow members
 function blocGrowth(c){
@@ -13086,7 +13087,7 @@ function renderTrade(){
       <span class="fe" style="font-size:var(--fs-xl)">${ct.flag}</span>
       <div style="flex:1;min-width:0;">
         <div style="font-size:var(--fs-sm);color:var(--text)">${ct.name}
-          <span style="font-size:var(--fs-xs);color:var(--text3)">· ${L?Math.round((L.share||0)*100):0}% of exports</span>${isTradeAlly(p,ct)?` <span style="font-size:var(--fs-xs);color:var(--green)">🤝 ally +${Math.round(ALLY_TRADE_BONUS*100)}%</span>`:''}${(b=>b?` <span style="font-size:var(--fs-xs);color:#e07030" title="${b.name}: +${Math.round(b.rev*100)}% export prices, ${Math.round(b.freight*100)}% cheaper freight">${b.ico} ${b.key} +${Math.round(b.rev*100)}%</span>`:'')(tradeBloc(p,ct))}</div>
+          <span style="font-size:var(--fs-xs);color:var(--text3)">· ${L?Math.round((L.share||0)*100):0}% of exports</span>${isTradeAlly(p,ct)?` <span style="font-size:var(--fs-xs);color:var(--green)">🤝 ally +${Math.round(ALLY_TRADE_BONUS*100)}%</span>`:''}${(b=>b?` <span style="font-size:var(--fs-xs);color:#e07030" title="${b.name}: +${Math.round(b.rev*100)}% export prices, ${Math.round(b.freight*100)}% cheaper freight">${b.ico} ${b.keys.map(k=>k==='CUSTOM'?escHtml(COALITIONS.CUSTOM?.name||'Your bloc'):k).join(' + ')} +${Math.round(b.rev*100)}%</span>`:'')(tradeBloc(p,ct))}</div>
         <div style="font-size:var(--fs-xs);color:var(--text3)">GDP: ${fmtBil(ct.gdp)}</div>
         ${transitOf(ct)}
       </div>
@@ -21930,7 +21931,7 @@ function renderCoalitions(){
     <div class="sec">🤝 Coalitions</div>
     <div style="font-size:var(--fs-xs);color:var(--text3);margin-bottom:8px;">
       You belong to: ${mine.length?mine.map(k=>COALITIONS[k].ico+' '+escHtml(COALITIONS[k].name)).join(', '):'none'}.
-      Membership raises relations with every member${mine.some(k=>COALITIONS[k].defence)?' and your defence blocs will fight for you':''}. Members back each other in UN votes and trade on better terms.
+      Membership raises relations with every member${mine.some(k=>COALITIONS[k].defence)?' and your defence blocs will fight for you':''}. Members back each other in UN votes and trade on better terms; if you share several blocs with a country, their trade bonuses add up.
       Click a coalition to see its members.
     </div>
     ${renderCustomCoalitionCard()}
@@ -23173,7 +23174,7 @@ document.addEventListener('DOMContentLoaded', mobileSetup);
 // ═══ ANDROID APP: version stamp and self-update ═══
 // The same page runs on claude.ai and inside the Android app (window.AtlasApp). In the app it checks the
 // update server on start (and from the menu), downloads a newer game file and offers to restart into it.
-const ATLAS_BUILD = 240;
+const ATLAS_BUILD = 241;
 // ── PC / Mac app: the game's own website (GitHub Pages) installs as a desktop app from Chrome or Edge ──
 const IS_WEBAPP = /\.github\.io$/i.test(location.hostname);
 const IS_INSTALLED = (()=>{ try{ return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches; }catch(e){ return false; } })();
