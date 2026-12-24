@@ -8450,6 +8450,8 @@ function tilesPlace(){
   const b=document.getElementById('terrain-img'); if(b) tilePos(b,x0,y0,TERRAIN.w*f,TERRAIN.h*f);
   TT.on.forEach((el,k)=>{ const [lv,c,r]=k.slice(1).split('_').map(Number), tw=TERRAIN.w*f/TT.cols[lv], th=TERRAIN.h*f/TT.rows[lv], e=tw*0.002; tilePos(el,x0+c*tw-e,y0+r*th-e,tw+2*e,th+2*e); });
 }
+// Where the single tiles aren't available (the copy on Claude), one bundle per map style holds them all
+const TT_PK={}; function tilePack(pre){ return TT_PK[pre]=TT_PK[pre]||new Promise(ok=>{ const e=document.createElement('script'); e.src='tiles-'+pre+'.js'; e.onload=()=>ok(window.ATLAS_TILES?.[pre]); e.onerror=()=>ok(null); document.head.appendChild(e); }); }
 function tilesSoon(){ if(!TT.t) TT.t=setTimeout(()=>{ TT.t=0; try{ tilesUpdate(); }catch(e){} }, 60); }
 function tilesUpdate(){
   if(!G.mapG || !G.proj) return;
@@ -8468,8 +8470,8 @@ function tilesUpdate(){
         if(have[lv][r*nc+c]!=='1') continue;
         const k=pre+lv+'_'+c+'_'+r; keep.add(k); if(TT.on.has(k)) continue;
         const el=new Image(); el.alt=''; el.decoding='async'; el.style.visibility='hidden'; el.style.zIndex=lv; el.draggable=false;
-        el.onload=()=>{ el.dataset.ok=1; el.style.visibility=''; TT.bad=0; tilesSoon(); }; el.onerror=()=>{ if(!TT.on.has(k)) return; TT.bad++; el.dataset.ok=1; el.remove(); };
-        el.src=TT_BASE+k+'.webp'; box.appendChild(el); TT.on.set(k,el); added=true;
+        el.onload=()=>{ el.dataset.ok=1; el.style.visibility=''; TT.bad=0; tilesSoon(); }; el.onerror=()=>{ if(!TT.on.has(k)) return; if(!el._pk){ el._pk=1; tilePack(pre).then(P=>{ if(P&&P[k]&&TT.on.get(k)===el) el.src='data:image/webp;base64,'+P[k]; else el.onerror(); }); return; } TT.bad++; el.dataset.ok=1; el.remove(); };
+        const P0=window.ATLAS_TILES?.[pre]; if(P0?.[k]){ el._pk=1; el.src='data:image/webp;base64,'+P0[k]; } else el.src=TT_BASE+k+'.webp'; box.appendChild(el); TT.on.set(k,el); added=true;
       }
   }
   if(added) tilesPlace();
