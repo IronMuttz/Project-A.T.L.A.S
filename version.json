@@ -1,7 +1,7 @@
 {
-  "version": 236,
+  "version": 237,
   "file": "index.html",
   "minApp": 1,
   "apk": "https://github.com/IronMuttz/Project-A.T.L.A.S/raw/main/ATLAS.apk",
-  "notes": "War looks real now. Explosions are simulated fire and smoke, with light thrown on the land and sparks. Nukes build a proper rising mushroom cloud with a shock front. Fighters, bombers, cruise missiles with smoke trails, carriers with destroyer escorts, tanks, troopships and transport planes all have their own detailed models, rimmed in blue for you and red for the enemy. Trade routes now show container ships with wakes and cargo trucks. Runs as fast as before, even in a world war."
+  "notes": "Trade units are back to the classic style: blue arrows at sea and gold boxes on land. War graphics are unchanged: simulated explosions and mushroom clouds, and detailed fighters, bombers, missiles, carriers, tanks and troopships."
 }
