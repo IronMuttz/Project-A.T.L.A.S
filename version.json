@@ -1,7 +1,7 @@
 {
-  "version": 232,
+  "version": 233,
   "file": "index.html",
   "minApp": 1,
   "apk": "https://github.com/IronMuttz/Project-A.T.L.A.S/raw/main/ATLAS.apk",
-  "notes": "Trade convoys now sail on their own schedules: each trade link's first convoy leaves on the day the link forms (embassy plus open route), then every 7 days on that cycle. Links you already had are spread across the week, so ships no longer all leave together. A link that breaks and re-forms starts a new cycle."
+  "notes": "New satellite map, now the default: NASA imagery fused with high-resolution relief, so mountains, rivers, coasts and the sea floor stay sharp as you zoom in. Borders and coastlines are about three times more detailed, and your realm has one gold outline with no lines between lands you've annexed. Extra-sharp map tiles load as you zoom and are kept for offline play. The map button still switches to Political and Radar."
 }

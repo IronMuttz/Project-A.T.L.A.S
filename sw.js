@@ -19,6 +19,15 @@ self.addEventListener('fetch', e => {
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;                         // fonts and other sites: straight to the network
   const page = req.mode === 'navigate' || /\/(index\.html)?$/.test(url.pathname);
+  if (/\/terrain\/[\w.]+\.webp$/.test(url.pathname)) {                 // map imagery never changes: keep it once fetched
+    e.respondWith((async () => {
+      const c = await caches.open('atlas-terrain-1'), hit = await c.match(url.href);
+      if (hit) return hit;
+      const res = await fetch(req); if (res.ok && res.type !== 'opaque') c.put(url.href, res.clone());
+      return res;
+    })());
+    return;
+  }
   if (!page && !/\.(webmanifest|png)$/.test(url.pathname)) return;   // version.json, the Android APK etc. are never cached
   const key = page ? new URL('./', location.href).href : url.origin + url.pathname;
   e.respondWith((async () => {
