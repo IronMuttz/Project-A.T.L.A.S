@@ -1,7 +1,7 @@
 {
-  "version": 235,
+  "version": 236,
   "file": "index.html",
   "minApp": 1,
   "apk": "https://github.com/IronMuttz/Project-A.T.L.A.S/raw/main/ATLAS.apk",
-  "notes": "All three map styles redone. Political is now a proper atlas: every country has its own colour, with mountains, rivers, lakes and sea depth underneath. Satellite is brighter, with green summer forests instead of snow over Russia and Canada. Radar has real terrain, true range rings around your capital and a latitude/longitude scale; enemies show as red diamonds and allies as circles. On every style your land, allies and enemies glow inward from their borders, and seas and oceans are named. The map button now opens a picker with previews."
+  "notes": "War looks real now. Explosions are simulated fire and smoke, with light thrown on the land and sparks. Nukes build a proper rising mushroom cloud with a shock front. Fighters, bombers, cruise missiles with smoke trails, carriers with destroyer escorts, tanks, troopships and transport planes all have their own detailed models, rimmed in blue for you and red for the enemy. Trade routes now show container ships with wakes and cargo trucks. Runs as fast as before, even in a world war."
 }
