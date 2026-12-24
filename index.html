@@ -1716,6 +1716,20 @@ body.radar #terrain-grat{ stroke:rgba(80,255,140,.10) !important; }
 body.mob #mstyle{ right:calc(64px + env(safe-area-inset-right,0px)); bottom:16px; } body.mob #mstyle button{ width:80px; } body.mob #mstyle button i{ height:50px; }
 body.radar #mc-terrain{ box-shadow:none; border-color:rgba(255,255,255,.3); color:#fff; }
 </style>
+<style>
+/* ── v239 straits and canals ── */
+.hud-modal.ck{ width:460px; } .ck-tabs{ display:flex; flex-wrap:wrap; gap:5px; margin:4px 0 12px; }
+.ck-tabs button,.ck-chips button{ all:unset; box-sizing:border-box; cursor:pointer; padding:6px 10px; border-radius:9px; font:600 13px AtlasIco,'IBM Plex Sans Condensed',sans-serif; color:var(--text2); background:rgba(255,255,255,.05); display:inline-flex; align-items:center; gap:6px; }
+.ck-tabs button i,.ck-list i{ width:7px; height:7px; border-radius:50%; flex:none; } .ck-tabs button.on{ background:#fff; color:#0c0f14; } .ck-chips{ display:flex; flex-wrap:wrap; gap:5px; margin:8px 0; } .ck-chips button.on{ background:rgba(255,84,92,.22); color:#ffd4d6; }
+.ck-tabs button:focus-visible,.ck-chips button:focus-visible,.ck-list button:focus-visible,.ck-seg button:focus-visible{ outline:2px solid #8ec5ff; }
+.ck-top{ display:flex; justify-content:space-between; align-items:baseline; font-size:18px; margin-bottom:6px; } .ck-top span{ font-size:14px; font-weight:600; }
+.ck-r{ display:flex; justify-content:space-between; align-items:center; gap:12px; padding:6px 0; border-bottom:1px solid rgba(255,255,255,.07); font-size:14px; color:var(--text2); } .ck-r b{ color:var(--text); font-weight:600; text-align:right; } .ck-r small{ font-weight:400; color:var(--text3); }
+.ck-n{ font-size:13px; line-height:1.45; color:var(--text3); margin:6px 0; } .ck-h{ font-size:14px; font-weight:600; margin:14px 0 6px; } .ck-box{ background:rgba(255,255,255,.05); border-radius:10px; padding:10px 12px; margin:10px 0; font-size:14px; } .ck-box .hud-btn{ margin-top:8px; }
+.ck-seg{ display:flex; gap:4px; padding:4px; border-radius:11px; background:rgba(255,255,255,.06); } .ck-seg button{ all:unset; flex:1; box-sizing:border-box; text-align:center; cursor:pointer; padding:8px 4px; border-radius:8px; font:600 14px 'IBM Plex Sans Condensed',sans-serif; color:var(--text2); } .ck-seg button.on{ background:#fff; color:#0c0f14; }
+.ck-d{ margin:12px 0; padding:10px 12px; border-radius:10px; background:rgba(255,255,255,.05); } .ck-d summary{ cursor:pointer; font-weight:600; font-size:14px; } .ck .hud-btn[disabled]{ opacity:.45; cursor:default; } .ck>.hud-btn{ margin-top:8px; }
+.ck-list{ display:flex; flex-direction:column; gap:4px; margin-bottom:8px; } .ck-list button{ all:unset; box-sizing:border-box; cursor:pointer; display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:9px; background:var(--bg3); } .ck-list button:hover{ background:rgba(255,255,255,.08); }
+.ck-list span{ flex:1; min-width:0; } .ck-list b{ display:block; font-size:14px; font-weight:600; color:var(--text); } .ck-list small{ font-size:12.5px; color:var(--text3); } .ck-list em{ font-style:normal; font-size:13px; font-weight:600; white-space:nowrap; }
+</style>
 </head>
 <body>
 
@@ -5981,7 +5995,7 @@ function computeBudgetFresh(p){
   const embHosts = p.diplomacy ? Object.entries(p.diplomacy).filter(([,d])=>d.embassyStatus==='active').map(([a])=>CLIST.find(x=>x.abbr===a)).filter(Boolean) : [];
   const embCount = embHosts.length;
   const embCost  = embHosts.reduce((s,h)=>s+R.embassyDaily+R.embassyPerTrillion*(h.gdp/1000),0)/B;
-  const deployedRaw = [...(p.deployedTroops||[]), ...(p.expeditions||[])].reduce((s,dt)=>s+Object.entries(dt.units||{}).reduce((a,[k,n])=>a+n*(MIL_UPKEEP_PER_UNIT[k]||0)*vetUpkeep(p,k),0),0);
+  const deployedRaw = [...(p.deployedTroops||[]), ...(p.expeditions||[]), ...(isP?ckForces(p):[])].reduce((s,dt)=>s+Object.entries(dt.units||{}).reduce((a,[k,n])=>a+n*(MIL_UPKEEP_PER_UNIT[k]||0)*vetUpkeep(p,k),0),0);
   const pop0 = p.fiscal?.pop0 || p.pop || 1;
   const warCount = p.wars?.size || 0;
 
@@ -5992,6 +6006,7 @@ function computeBudgetFresh(p){
     envTax:        tax.environment,
     resources:     p.gdp * (p.fiscal?.resRevPct||0) / 100 / 365,   // state oil/mineral revenue
     domesticSales: flow.domesticSales || 0,                          // state-enterprise goods bought by citizens
+    straits:       isP ? ckIncome(p) : 0,                            // tolls at straits and canals you hold
     bondCoupons:   isP ? bondCouponIncome(p) : 0,                    // interest on foreign bonds you hold
     tourism:       isP ? tourismLevyDaily(p) : 0,                    // levy on tourism growth since 2010
     exports:       (p.exportRevAvg ?? p.totalExportRevenue) || 0,   // deliveries, 30-day average (paid on arrival)
@@ -7738,7 +7753,7 @@ function startGame(){
   }
   const btn = document.getElementById('sbtn');
   if(btn){ btn.textContent = 'Take command'; btn.disabled=false; }
-  G.player=p;
+  G.player=p; if(!G._loadingSave){ G.choke={}; G.chokeFleets=[]; G.chokeOil=0; G.chokeGas=0; G._ckSig=null; G._ckLive=[]; }
   G.playerTitle = document.getElementById('title-pick-intro')?.value || prefTitle() || 'Commander';
   if(!G._loadingSave) setTimeout(()=>atlasLinkUp('start'), 700);   // the start screen already said good morning: now the line comes up
   document.getElementById('intro').style.display='none';
@@ -7952,6 +7967,7 @@ function initMap(){
     // so it can hide internal borders between annexed territories
   }
 
+  ckMapTaps();
   G.zoomer=d3.zoom().scaleExtent([1,14]).translateExtent(mapWorldBounds())
     .on('zoom',e=>{ mapMove(e.transform); ovlFollow(e.transform); G._viewMovedAt=performance.now(); scaleBarSoon(); });
   svg.call(G.zoomer);
@@ -8733,11 +8749,11 @@ function rtSeaPath(i0,i1,srcSet,dstSet){
       const ng=g[c]+step; if(ng<g[j]){ g[j]=ng; from[j]=c; push(ng+h(j),j);} }
   }
   if(end<0) return null;
-  const cells=[]; for(let c=end;c!==-1;c=from[c]) cells.unshift(c);
+  const cells=[]; for(let c=end;c!==-1;c=from[c]) cells.push(c); cells.reverse(); const via=ckViaOf(cells);
   // Unwrap longitudes so the path is continuous across the dateline, then simplify
   const pts=[]; let prevLon=null;
   cells.forEach(i=>{ let [lon,lat]=rtLL(i); if(prevLon!=null){ while(lon-prevLon>180)lon-=360; while(lon-prevLon<-180)lon+=360; } prevLon=lon; pts.push([lon,lat]); });
-  return rtSimplify(pts,0.35);
+  const out=rtSimplify(pts,0.35); out.via=via; return out;
 }
 function rtSimplify(pts,eps){
   if(pts.length<3) return pts;
@@ -8774,6 +8790,248 @@ function rtLandPts(path, start, end){
   pts.push(goal);
   return pts;
 }
+// ══ STRAITS AND CANALS (v239) ══ Eight chokepoints the world's shipping squeezes through. Whoever holds one can charge
+// ships, turn some of them away or shut it. Ships that can't pass really sail round (or wait in port if there is no way round).
+// cells: the water-grid squares that seal it · oil/gas: share of world supply passing · flow: $B of cargo a year in 2010
+const CHOKES={
+  hormuz:  { n:'Strait of Hormuz', ll:[56.4,26.35], keep:['IRN','OMN'], cells:[[471,125],[471,126],[471,127],[471,128],[472,125],[472,126],[472,127],[472,128]], oil:.55, gas:.35, flow:900, alt:'No way round: Gulf ports are cut off.',
+    dep:{KWT:.9,QAT:.9,BHR:.9,IRQ:.8,IRN:.7,ARE:.55,SAU:.45,JPN:.4,KOR:.4,IND:.35,PAK:.4,CHN:.25,SGP:.25,THA:.25,TWN:.3,LKA:.25,BGD:.2} },
+  malacca: { n:'Strait of Malacca', ll:[100.6,3.2], keep:['MYS','SGP','IDN'], cells:[[560,174],[561,174],[562,174],[563,174],[564,174],[560,175],[561,175],[562,175],[563,175],[564,175]], oil:.18, gas:.15, flow:2600, alt:'Ships go south round Sumatra through the Sunda or Lombok strait.',
+    dep:{SGP:.7,MYS:.55,CHN:.35,JPN:.35,KOR:.35,TWN:.3,IDN:.3,THA:.25,VNM:.25,PHL:.2,HKG:.3,IND:.12,DEU:.05,NLD:.06} },
+  suez:    { n:'Suez Canal', ll:[32.5,30.2], keep:['EGY'], cells:[[425,120],[425,121]], oil:.07, gas:.08, flow:900, alt:'Ships go round Africa by the Cape, about 9,000 km further.',
+    dep:{EGY:.6,JOR:.2,ISR:.2,GRC:.3,ITA:.25,TUR:.15,SAU:.2,DEU:.12,FRA:.12,ESP:.15,NLD:.15,GBR:.1,IND:.15,PAK:.15,CHN:.12,SGP:.1,ERI:.3,SDN:.3} },
+  bab:     { n:'Bab el-Mandeb', ll:[43.3,12.6], keep:['YEM','DJI','ERI'], cells:[[445,153],[446,153],[446,154]], oil:.08, gas:.08, flow:900, alt:'Ships skip the Red Sea and go round Africa.',
+    dep:{DJI:.4,ERI:.6,SDN:.5,EGY:.5,JOR:.4,YEM:.3,ISR:.15,SAU:.2,GRC:.2,ITA:.2,DEU:.1,FRA:.1,GBR:.08,IND:.15,PAK:.15,CHN:.1} },
+  panama:  { n:'Panama Canal', ll:[-79.7,9.1], keep:['PAN'], cells:[[200,162],[201,162],[202,162]], oil:.03, gas:.02, flow:270, alt:'Ships go round Cape Horn or use the Suez route.',
+    dep:{PAN:.7,USA:.12,CHL:.3,ECU:.35,PER:.3,COL:.25,CRI:.25,GTM:.2,CHN:.08,JPN:.1,KOR:.08,CUB:.1,NIC:.25} },
+  gib:     { n:'Strait of Gibraltar', ll:[-5.6,35.95], keep:['GBR','ESP','MAR'], cells:[[348,108]], oil:.05, gas:.04, flow:1000, alt:'The Mediterranean can only be reached through Suez.',
+    dep:{ITA:.3,GRC:.3,TUR:.2,ESP:.2,MAR:.2,DZA:.4,TUN:.35,LBY:.4,EGY:.25,HRV:.3,ALB:.3,MLT:.5,FRA:.12,UKR:.15,ISR:.25,LBN:.35} },
+  bos:     { n:'Turkish Straits', ll:[28.2,40.7], keep:['TUR'], cells:[[416,98]], oil:.06, gas:.02, flow:250, alt:'No way round: the Black Sea is cut off.',
+    dep:{UKR:.5,GEO:.6,BGR:.4,ROU:.35,RUS:.2,MDA:.3,TUR:.15,KAZ:.15,EGY:.08} },
+  danish:  { n:'Danish Straits', ll:[11.4,56.5], keep:['DNK','SWE'], cells:[[381,66],[382,66],[383,66],[384,66]], oil:.06, gas:.02, flow:350, alt:'No way round: the Baltic is cut off.',
+    dep:{FIN:.5,EST:.6,LVA:.6,LTU:.5,SWE:.25,POL:.3,RUS:.2,DNK:.15,DEU:.08,BLR:.2} }
+};
+const CK_IDS=Object.keys(CHOKES), CK_TOLL_MAX=5;
+const ckNavy=u=>(u?.submarines||0)*3+(u?.carrier_fleets||0)*25;
+function ckState(k){ const A=G.choke||(G.choke={}); return A[k]||(A[k]={ mode:'open', toll:0, ban:[], pass:[], offers:[] }); }
+function ckTop(c){ c=holderOf(c); if(c?.vassalOf){ const o=CLIST.find(x=>x.abbr===c.vassalOf); if(o) return holderOf(o); } return c; }
+// The country whose shore it is (first keeper still standing, or whoever rules that land now)
+function ckOwner(k){ const D=CHOKES[k]; if(!D._k) D._k=D.keep.map(a=>CLIST.find(c=>c.abbr===a)).filter(Boolean); return ckTop(D._k[0]); }
+function ckHolder(k){ const S=G.choke?.[k]; if(S?.by!=null){ const b=CTRY[S.by]; if(b && !b.annexedBy) return b; } return ckOwner(k); }
+function ckBlocked(S){ return (S?.acc||0)>G.totalDays; }              // an accident has blocked it for everyone
+function ckBars(k, S, H, x){                                          // does the holder turn x's ships away?
+  if(!x || x===H || S.pass?.some(q=>q[0]===x.id && q[1]>G.totalDays)) return false;
+  if(H?.wars?.has(x.id)) return true;
+  if(S.mode==='all') return !H?.allies?.has(x.id);
+  return S.mode==='some' && !!S.ban?.includes(x.id);
+}
+function ckShut(k,a,b){
+  const S=ckState(k); if(ckBlocked(S)) return true; const H=ckHolder(k); if(!H) return false;
+  const x=ckTop(a), y=ckTop(b); if(x===H || y===H) return H.wars?.has(x===H?y.id:x.id)||false;
+  if(S.pass?.some(q=>(q[0]===x.id||q[0]===y.id) && q[1]>G.totalDays)) return false;
+  return ckBars(k,S,H,x) || ckBars(k,S,H,y);
+}
+// Anything restricted anywhere? Worked out once a day and after every change; the version tells the map and routes to refresh
+function ckRefresh(){
+  const live=CK_IDS.filter(k=>{ const S=ckState(k), H=ckHolder(k); return ckBlocked(S) || S.mode!=='open' || H?.wars?.size>0; });
+  const sig=live.map(k=>{ const S=ckState(k), H=ckHolder(k); return [k,S.mode,H?.id,ckBlocked(S)?1:0,S.toll,(S.ban||[]).join('.'),(S.pass||[]).map(q=>q[0]).join('.'),[...(H?.wars||[])].join('.')].join(':'); }).join('|')+'#'+CK_IDS.map(k=>(ckState(k).toll||0)+(ckState(k).by??'')).join();
+  G._ckLive=live; if(sig!==G._ckSig){ G._ckSig=sig; G._ckV=(G._ckV||0)+1; }
+}
+function ckShutFor(a,b){ const L=G._ckLive; return L?.length ? L.filter(k=>ckShut(k,a,b)) : []; }
+// ── routes ──
+let _ckCell=null;
+function ckViaOf(cells){ if(!_ckCell){ _ckCell=new Map(); CK_IDS.forEach(k=>CHOKES[k].cells.forEach(([x,y])=>_ckCell.set(rtIdx(x,y),k))); } const s=new Set(); cells.forEach(i=>{ const k=_ckCell.get(i); if(k) s.add(k); }); return [...s]; }
+function ckBase(a,b){ return RT.cache[a.id<b.id?a.id+'-'+b.id:b.id+'-'+a.id]; }
+function ckDetour(a,b,base){                                          // the route key while straits are shut (null: the usual route is clear)
+  if(!G._ckLive?.length || !base?.via?.length) return null; const sh=ckShutFor(a,b); return sh.length && base.via.some(k=>sh.includes(k)) ? sh.sort() : null;
+}
+function ckWith(shut, fn){ const old=[]; shut.forEach(k=>CHOKES[k].cells.forEach(([x,y])=>{ const i=rtIdx(x,y); old.push([i,RT.ocean[i]]); RT.ocean[i]=0; })); try{ return fn(); } finally{ old.reverse().forEach(([i,v])=>RT.ocean[i]=v); } }
+// ── effects on the world ──
+function ckWorld(){ const w=CLIST.reduce((s,c)=>s+(c.annexedBy?0:c.gdp),0); return w||1; }
+function ckSeverity(k){                                               // 0 open … 1 nobody gets through
+  const S=ckState(k); if(ckBlocked(S)) return 1; const H=ckHolder(k); if(!H) return 0; let all=0, bar=0;
+  Object.entries(CHOKES[k].dep).forEach(([a,d])=>{ const c=G._byAbbr?.[a]; if(!c) return; const w=d*Math.sqrt(Math.max(1,c.gdp)); all+=w; if(ckBars(k,S,H,ckTop(c))) bar+=w; });
+  return all?bar/all:0;
+}
+function chokeOilMult(k){ const v=G.chokeOil||0; return k==='crude_oil' ? 1+v : k==='nat_gas' ? 1+(G.chokeGas||0) : 1; }
+function ckTollDay(k){                                                // $B a day the holder collects
+  const S=ckState(k); if(!S.toll || ckBlocked(S)) return 0; const f=CHOKES[k].flow*0.5*Math.pow(ckWorld()/66630,.8), r=S.toll/100;
+  return f*r*(1-Math.min(.6,r*8))*(S.mode==='all'?0:1-ckSeverity(k))/365;
+}
+function ckIncome(p){ return CK_IDS.reduce((s,k)=>s+(ckHolder(k)===p?ckTollDay(k):0),0); }
+function ckForces(p){ return CK_IDS.map(k=>G.choke?.[k]).filter(S=>S?.force && S.by===p.id).map(S=>({units:S.force})).concat((G.chokeFleets||[]).map(F=>({units:F.units}))); }
+function ckMine(k,p){                                                 // your own trade that uses it
+  let n=0, sh=0; [...(p.trades||[])].forEach(id=>{ const c=CTRY[id]; if(!c||c.annexedBy) return; const b=ckBase(p,c); if(b?.via?.includes(k)){ n++; sh+=p.tradeLedger?.[c.abbr]?.share||0; } }); return { n, sh };
+}
+function ckReopen(k, why){ const S=ckState(k); S.mode='open'; S.ban=[]; S.offers=[]; S.warned=0; S.shutOn=null; S.quiet=G.totalDays+150; if(why) addWorldEv('d','⚓ '+CHOKES[k].n+' Reopens',why,'⚓',''); ckRefresh(); }
+function ckHome(S){ const o=CTRY[S.by]; if(o && S.force){ Object.entries(S.force).forEach(([u,n])=>{ o.mil_units[u]=(o.mil_units[u]||0)+n; }); calcMilStrength(o); } S.by=null; S.force=null; }
+// How strongly it is held: a force on station, plus (for the shore country) half its navy and its coastal guns
+function ckDefence(k, att){ const S=ckState(k), H=ckHolder(k), own=ckOwner(k); let v=S.force?ckNavy(S.force)*1.15:0; if(!H||H===att) return v;
+  if(H===own) v+=ckNavy(H.mil_units)*.5+Math.min(60,Math.sqrt(Math.max(0,H.mil_strength||0))*.05); else v+=ckNavy(H.mil_units)*.15; return Math.max(4,v); }
+function ckFight(a,d){ const r=a/Math.max(1,a+d); return Math.max(.02,Math.min(.98,r*r/(r*r+(1-r)*(1-r)))); }
+function ckLose(u,f){ Object.keys(u).forEach(x=>{ u[x]=Math.max(0,Math.round(u[x]*(1-f))); }); }
+function ckAnger(k, mul, why, only){ const p=G.player; Object.entries(CHOKES[k].dep).forEach(([a,d])=>{ const c=G._byAbbr?.[a]; if(!c||c===p||c.annexedBy) return; if(only && !only(c)) return;
+  c.rels[p.id]=Math.max(0,(c.rels[p.id]??50)-d*mul); if(why && d>=.15) remember(c,'strait',-Math.round(3+d*9),why); }); }
+// ── daily ──
+function tickChokes(p){
+  if(!G._byAbbr || G._byAbbr._n!==CLIST.length){ G._byAbbr=Object.fromEntries(CLIST.map(c=>[c.abbr,c])); Object.defineProperty(G._byAbbr,'_n',{value:CLIST.length}); }
+  const D=G.totalDays;
+  // fleets on their way
+  G.chokeFleets=(G.chokeFleets||[]).filter(F=>{ if(D<F.arrive) return true; ckArrive(F); return false; });
+  let oil=0, gas=0;
+  CK_IDS.forEach((k,i)=>{ const S=ckState(k), C=CHOKES[k], own=ckOwner(k);
+    if(S.pass?.length) S.pass=S.pass.filter(q=>q[1]>D); if(S.offers?.length) S.offers=S.offers.filter(o=>o.until>D && !CTRY[o.id]?.annexedBy);
+    if(S.acc && S.acc<=D){ S.acc=0; S.salv=0; addWorldEv('d','⚓ '+C.n+' Clear','The wreck has been towed away and ships are moving again.','⚓',''); }
+    if(S.by!=null){ const b=CTRY[S.by]; if(!b||b.annexedBy||(S.force&&ckNavy(S.force)<1)){ S.by=null; S.force=null; if(S.mode!=='open') ckReopen(k,`${own?.name||'The coast guard'} is back in charge of ${C.n}.`); } }
+    const H=ckHolder(k), sev=ckSeverity(k);
+    oil+=C.oil*sev+(S.toll||0)*C.oil*.02; gas+=C.gas*sev;
+    // Economies that live off it suffer while they are shut out
+    if(sev>0) Object.entries(C.dep).forEach(([a,d])=>{ const c=G._byAbbr[a]; if(!c||c.annexedBy) return; if(ckBlocked(S)||ckBars(k,S,H,ckTop(c))) c.gdp*=1-d*.05*(c===p?.5:1)/365; });
+    if(H===p){ if((D+i)%7===0) ckWeekMine(k,S,C,p); } else if((D+i)%7===0) ckWeekAI(k,S,C,H,p);
+    if(!ckBlocked(S) && Math.random()<(k==='suez'||k==='panama'?1/4500:k==='bos'||k==='malacca'?1/9000:0)) ckAccident(k);
+  });
+  G.chokeOil=(G.chokeOil||0)+(oil-(G.chokeOil||0))*.12; G.chokeGas=(G.chokeGas||0)+(gas-(G.chokeGas||0))*.12;
+  if(G.chokeOil<.002) G.chokeOil=0; if(G.chokeGas<.002) G.chokeGas=0;
+  ckRefresh(); ckShips(p); ckPanelLive();
+}
+function ckAccident(k){ const S=ckState(k), C=CHOKES[k], n=6+Math.floor(Math.random()*15); S.acc=G.totalDays+n; S.salv=0; ckRefresh(); const m=ckMine(k,G.player);
+  const ship=k==='suez'||k==='panama'?'A giant container ship has run aground across the canal':'Two tankers have collided in the narrows';
+  addWorldEv('w','⚓ '+C.n+' Blocked',`${ship}. Nothing can pass for about ${n} days.`,'⚓','');
+  addEv('w','⚓ '+C.n+' Blocked',`${ship}. Nothing can pass for about ${n} days.${m.n?` ${m.n} of your trade routes use it.`:''} You can send a salvage team.`,`openChoke('${k}')`); }
+// Your convoys: those still short of a shut strait divert, or wait if there is no way round
+function ckShips(p){ if(!p.shipments?.length) return; const D=G.totalDays;
+  p.shipments.forEach(s=>{ const c=CTRY[s.to]; if(!c) return; s.held=0; const b=ckBase(p,c), sh=ckDetour(p,c,b); if(!sh) return;
+    const near=sh.filter(k=>b.via.includes(k)).some(k=>{ const t=(D-s.depart)/Math.max(1,s.arrive-s.depart); return s.det || t<ckFrac(b,k,p.id); }); if(!near) return;
+    const r=getTradeRoute(p,c); if(r===b || r===b._rev) return;                     // detour still being plotted
+    if(r.blocked){ s.depart++; s.arrive++; s.held=1; }
+    else if(!s.det){ s.det=1; const x=Math.round(Math.max(0,r.seaKm-b.seaKm)/(TRADE_SPEED.sea*(1+transportBoosts(p).sea))); s.arrive+=x; s.days=(s.days||0)+x; } });
+}
+function ckFrac(b,k,from){ const q=b._ckf||(b._ckf={}); if(q[k]==null){ const L=CHOKES[k].ll; let bd=1e9, at=0; for(let i=0;i<=120;i++){ const o=rtPointAt(b,i/120), d=rtKm([rtNormLon(o.ll[0]),o.ll[1]],L); if(d<bd){ bd=d; at=i/120; } } q[k]=at; } return b.a===from?q[k]:1-q[k]; }
+function ckAffected(k){ const S=ckState(k), H=ckHolder(k); return Object.entries(CHOKES[k].dep).map(([a,d])=>[G._byAbbr?.[a],d]).filter(([c])=>c && !c.annexedBy && ckBars(k,S,H,ckTop(c))); }
+// A strait you hold: tolls grate, closures bring offers, ultimatums and in the end warships
+function ckWeekMine(k,S,C,p){
+  const D=G.totalDays; if(S.toll>1) ckAnger(k,(S.toll-1)*.7);
+  const hit=ckAffected(k).filter(([c])=>!p.wars.has(c.id)); if(!hit.length){ S.warned=0; return; }
+  ckAnger(k,2.2,null,c=>hit.some(h=>h[0]===c));
+  const cand=hit.filter(([c,d])=>d>=.08 && (c.rels[p.id]??50)>18 && !S.offers.some(o=>o.id===c.id)); 
+  if(cand.length && S.offers.length<4 && Math.random()<.55){ const [c,d]=cand[Math.floor(Math.random()*cand.length)], amt=Math.max(.05,Math.round(c.gdp*d*.0035*(.8+Math.random()*.5)*100)/100);
+    S.offers.push({ id:c.id, amt, days:365, until:D+45 }); addEv('d','⚓ Passage Offer',`${c.flag}${c.name} offers ${fmtShort(amt)} for a year of free passage through the ${C.n.replace(/^Strait/,'Strait')}.`,`openChoke('${k}')`); }
+  const shut=D-(S.shutOn??D), big=hit.map(([c])=>c).filter(c=>ckNavy(c.mil_units)>20 && !c.allies?.has(p.id)).sort((a,b)=>ckNavy(b.mil_units)-ckNavy(a.mil_units)).slice(0,3);
+  if(shut<20 || !big.length) return;
+  if(!S.warned){ S.warned=D; showCrisisPopup('⚓','Ultimatum over '+C.n,`${big.map(c=>c.flag+c.name).join(', ')} demand${big.length===1?'s':''} that you let their ships through within 21 days, or their navies will open the passage by force.`); return; }
+  if(D-S.warned<21 || Math.random()>.35) return;
+  const att=big.reduce((s,c)=>s+ckNavy(c.mil_units)*.45,0), def=ckDefence(k,null)+(ckOwner(k)===p?0:ckNavy(p.mil_units)*.2), win=Math.random()<ckFight(att,def), lead=big[0], names=big.map(c=>c.name).join(', ');
+  try{ queueWarStrikes(lead,p,'bombard'); }catch(e){}
+  if(win){ if(S.force){ ckLose(S.force,.55); ckHome(S); } else { p.mil_units.submarines=Math.round((p.mil_units.submarines||0)*.8); p.mil_units.carrier_fleets=Math.round((p.mil_units.carrier_fleets||0)*.85); calcMilStrength(p); }
+    big.forEach(c=>{ c.mil_units.submarines=Math.round((c.mil_units.submarines||0)*.95); });
+    ckReopen(k,`A task force from ${names} has forced the ${C.n} open.`); showCrisisPopup('⚓',C.n+' Forced Open',`Warships from ${names} broke through your blockade. ${S.by==null&&ckOwner(k)!==p?'Your surviving ships are heading home.':'You still hold the shore, but the passage is open.'}`); }
+  else { big.forEach(c=>{ c.mil_units.submarines=Math.round((c.mil_units.submarines||0)*.8); c.mil_units.carrier_fleets=Math.round((c.mil_units.carrier_fleets||0)*.85); c.rels[p.id]=Math.max(0,(c.rels[p.id]??50)-12); calcMilStrength(c); });
+    if(S.force) ckLose(S.force,.12); S.warned=D; addWorldEv('w','⚓ Attack Beaten Off',`${p.name} drove back a fleet from ${names} at the ${C.n}.`,p.flag,'⚓'); addEv('w','⚓ Blockade Holds',`You drove back warships from ${names} at the ${C.n}. Expect them to try again.`,`openChoke('${k}')`);
+    if((lead.rels[p.id]??50)<12 && Math.random()<.3 && !lead.wars.has(p.id)) declareWar(lead,p,true); }
+  if(shut>45 && Math.random()<.4 && !isSanctioned(p)){ try{ proposeUNResolution('sanctions', p.id, lead); }catch(e){} }
+}
+// A strait someone else holds: at war or under sanctions they may shut it to the world; the great navies then reopen it
+function ckWeekAI(k,S,C,H,p){
+  const D=G.totalDays; if(!H) return;
+  if(S.mode==='all'){
+    const shut=D-(S.shutOn??D), top=ckAffected(k).map(([c])=>c).filter(c=>c!==p).sort((a,b)=>ckNavy(b.mil_units)-ckNavy(a.mil_units))[0];
+    const peace=!H.wars.size && !totalSanctioned(H); if(shut>14 && (peace?Math.random()<.4:Math.random()<.05)) return ckReopen(k,`${H.name} has lifted its closure.`);
+    if(shut>25 && top && !H.allies.has(top.id) && Math.random()<.25*ckFight(ckNavy(top.mil_units)*.5,ckDefence(k,top))){ if(S.by!=null) ckHome(S); H.mil_units.submarines=Math.round((H.mil_units.submarines||0)*.7); calcMilStrength(H); ckReopen(k,`${top.name}'s navy swept aside ${H.name}'s blockade and escorted the first tankers through.`); }
+    return;
+  }
+  if((S.quiet||0)>D || H.vassalOf || ckBlocked(S)) return;
+  const foe=[...H.wars].map(id=>CTRY[id]).filter(c=>c && (c.mil_strength||0)>(H.mil_strength||0)*.6);
+  if((foe.length && Math.random()<.045) || (totalSanctioned(H) && Math.random()<.03)){ S.mode='all'; S.shutOn=D; ckRefresh(); const m=ckMine(k,p), me=ckBars(k,S,H,p);
+    const why=foe.length?`${H.name}, at war with ${foe[0].name}, has closed the ${C.n} to shipping.`:`${H.name} has closed the ${C.n} in answer to UN sanctions.`;
+    addWorldEv('w','⚓ '+C.n+' Closed',why,H.flag,'⚓');
+    if(me) showCrisisPopup('⚓',C.n+' Closed',`${why} Fuel prices will climb.${m.n?` ${m.n} of your trade routes use it. ${C.alt}`:''} Open Trade › Straits and canals to buy passage or send a fleet.`); }
+}
+// ── your moves ──
+function ckSetMode(k,mode){ const p=G.player, S=ckState(k); if(ckHolder(k)!==p||S.mode===mode) return; const C=CHOKES[k];
+  const go=()=>{ S.mode=mode; if(mode==='open'){ S.shutOn=null; S.warned=0; S.offers=[]; addWorldEv('d','⚓ '+C.n+' Open',`${p.name} has opened the ${C.n} to all shipping.`,p.flag,'⚓'); }
+    else { S.shutOn=G.totalDays; S.warned=0; if(mode==='all'){ ckAnger(k,14,`you closed the ${C.n} (${G.year})`,c=>!p.allies.has(c.id)); addWorldEv('w','⚓ '+C.n+' Closed',`${p.name} has closed the ${C.n}. Fuel markets are in turmoil.`,p.flag,'⚓'); } }
+    ckRefresh(); ckPanelLive(1); colorMap(); topbarUpdate(); };
+  if(mode==='all') hudConfirm('⚓ Close the '+C.n+'?',`Every ship is turned away except your own and your allies'. ${C.alt} Fuel prices rise and the countries that depend on it will turn on you, first with money and then with warships.`,'Close it',go,true); else go();
+}
+function ckBan(k,id){ const S=ckState(k), c=CTRY[id], i=S.ban.indexOf(id), p=G.player; if(ckHolder(k)!==p||!c) return;
+  if(i>=0) S.ban.splice(i,1); else { S.ban.push(id); const d=CHOKES[k].dep[c.abbr]||.1; c.rels[p.id]=Math.max(0,(c.rels[p.id]??50)-d*18); remember(c,'strait',-Math.round(3+d*8),`you barred our ships from the ${CHOKES[k].n} (${G.year})`); } if(S.shutOn==null) S.shutOn=G.totalDays; ckRefresh(); ckPanelLive(1); }
+function ckToll(k,v,done){ const S=ckState(k); if(ckHolder(k)!==G.player) return; S.toll=Math.max(0,Math.min(CK_TOLL_MAX,+v||0)); const e=document.getElementById('ck-tv'); if(e) e.innerHTML=ckTollText(k); if(done){ ckRefresh(); ckPanelLive(1); } }
+function ckTollText(k){ const S=ckState(k); return S.toll?`${S.toll}% of cargo · about <b style="color:var(--green)">${fmtShort(ckTollDay(k)*365)}</b> a year`:'No toll'; }
+function ckAccept(k,id){ const p=G.player, S=ckState(k), i=S.offers.findIndex(o=>o.id===id); if(i<0) return; const o=S.offers.splice(i,1)[0], c=CTRY[id]; p.treasury+=o.amt; c.treasury=(c.treasury||0)-o.amt; S.pass.push([id,G.totalDays+o.days]); c.rels[p.id]=Math.min(100,(c.rels[p.id]??50)+6);
+  addEv('d','⚓ Passage Sold',`${c.flag}${c.name} paid ${fmtShort(o.amt)} for a year of passage.`); ckRefresh(); ckPanelLive(1); topbarUpdate(); }
+function ckPassCost(k){ const p=G.player, d=Math.max(.08,CHOKES[k].dep[p.abbr]||0,ckMine(k,p).sh*.5); return Math.max(.05,Math.round(p.gdp*d*.004*100)/100); }
+function ckBuyPass(k){ const p=G.player, S=ckState(k), H=ckHolder(k), c=ckPassCost(k); if((H.rels[p.id]??50)<30||H.wars.has(p.id)||p.treasury<c) return; p.treasury-=c; H.treasury=(H.treasury||0)+c; S.pass.push([p.id,G.totalDays+365]); addEv('d','⚓ Passage Bought',`${H.flag}${H.name} will let ships trading with you through for a year.`); ckRefresh(); ckPanelLive(1); topbarUpdate(); }
+function ckSalvage(k){ const p=G.player, S=ckState(k), o=ckOwner(k); if(!ckBlocked(S)||S.salv||p.treasury<.15) return; p.treasury-=.15; S.salv=1; S.acc=Math.max(G.totalDays+1,G.totalDays+Math.ceil((S.acc-G.totalDays)/2)); if(o&&o!==p) o.rels[p.id]=Math.min(100,(o.rels[p.id]??50)+5); addEv('d','⚓ Salvage Team Sent',`Your tugs will halve the time needed to clear the ${CHOKES[k].n}.`); ckRefresh(); ckPanelLive(1); topbarUpdate(); }
+function ckTravel(k){ const p=G.player; return Math.max(3,Math.round(2+rtKm([p.lon,p.lat],CHOKES[k].ll)/900)); }
+function ckAvail(p){ return { submarines:availableUnits(p,'submarines'), carrier_fleets:availableUnits(p,'carrier_fleets') }; }
+function ckOdds(k){ const el=document.getElementById('ck-odds'); if(!el) return; const u={submarines:upkVal('ck-submarines'),carrier_fleets:upkVal('ck-carrier_fleets')}, a=ckNavy(u), d=ckDefence(k,G.player);
+  el.innerHTML = a?`Fleet strength <b>${Math.round(a)}</b> against <b>${Math.round(d)}</b> · chance of success <b style="color:${ckFight(a,d)>.6?'var(--green)':ckFight(a,d)>.35?'var(--gold)':'var(--red2)'}">${Math.round(ckFight(a,d)*100)}%</b>`:'Choose the ships to send.'; }
+function ckSend(k){ const p=G.player, H=ckHolder(k), A=ckAvail(p), u={}; ['submarines','carrier_fleets'].forEach(x=>{ const n=Math.min(upkVal('ck-'+x),A[x]); if(n>0) u[x]=n; }); if(!ckNavy(u)) return ckOdds(k);
+  const own=ckOwner(k), war=H!==p && !p.wars.has(H.id), days=ckTravel(k);
+  const go=()=>{ if(war && !p.wars.has(H.id)) declareWar(p,H,true); if(war && !p.wars.has(H.id)) return addEv('w','⚓ Fleet Held Back',`You can't go to war with ${H.name} right now.`);
+    Object.entries(u).forEach(([x,n])=>{ p.mil_units[x]-=n; }); calcMilStrength(p); (G.chokeFleets=G.chokeFleets||[]).push({ k, units:u, depart:G.totalDays, arrive:G.totalDays+days }); addEv('w','⚓ Fleet Under Way',`Your ships reach the ${CHOKES[k].n} in ${days} days.`,`openChoke('${k}')`); ckPanelLive(1); colorMap(); topbarUpdate(); };
+  if(war) hudConfirm('⚓ Seize the '+CHOKES[k].n+'?',`${H.flag}${H.name} holds it. Sending warships means <b>war with ${H.name}</b>${H.allies?.size?' and possibly its allies':''}.`,'Send the fleet',go,true); else go(); }
+function ckArrive(F){ const p=G.player, k=F.k, S=ckState(k), C=CHOKES[k], H=ckHolder(k), back=()=>{ Object.entries(F.units).forEach(([x,n])=>{ p.mil_units[x]=(p.mil_units[x]||0)+n; }); calcMilStrength(p); };
+  if(H===p){ if(S.by===p.id && S.force){ Object.entries(F.units).forEach(([x,n])=>{ S.force[x]=(S.force[x]||0)+n; }); addEv('d','⚓ Reinforced',`More ships have joined your force at the ${C.n}.`); } else { S.by=p.id; S.force=F.units; } ckRefresh(); return; }
+  if(!p.wars.has(H.id)){ back(); return addEv('i','⚓ Fleet Home',`The war with ${H.name} is over, so your fleet turned back from the ${C.n}.`); }
+  const a=ckNavy(F.units), d=ckDefence(k,p), w=ckFight(a,d), win=Math.random()<w; try{ queueWarStrikes(p,H,'bombard'); }catch(e){}
+  if(win){ ckLose(F.units,.22*(1-w)+.03); H.mil_units.submarines=Math.round((H.mil_units.submarines||0)*.6); H.mil_units.carrier_fleets=Math.round((H.mil_units.carrier_fleets||0)*.75); calcMilStrength(H);
+    if(ckNavy(F.units)<1) F.units={submarines:1}; S.by=p.id; S.force=F.units; S.mode='open'; S.toll=0; S.ban=[]; S.offers=[]; S.shutOn=null; S.warned=0; ckRefresh();
+    addWorldEv('w','⚓ '+C.n+' Seized',`${p.name}'s navy has taken control of the ${C.n} from ${H.name}.`,p.flag,'⚓'); showCrisisPopup('⚓',C.n+' Is Yours',`Your fleet beat ${H.name}'s defences. You now decide who passes: leave it open, charge a toll, or shut it.`); }
+  else { ckLose(F.units,.35+.3*(1-w)); back(); addWorldEv('w','⚓ Fleet Repelled',`${H.name} drove ${p.name}'s navy away from the ${C.n}.`,H.flag,'⚓'); addEv('w','⚓ Attack Failed',`Your fleet could not take the ${C.n}. The surviving ships are home.`,`openChoke('${k}')`); }
+  colorMap(); }
+function ckWithdraw(k){ const S=ckState(k); if(S.by!==G.player.id) return; hudConfirm('⚓ Bring the fleet home?',`${ckOwner(k)?.name} takes back control of the ${CHOKES[k].n} and any toll or closure ends.`,'Withdraw',()=>{ ckHome(S); S.toll=0; ckReopen(k,`${G.player.name} has withdrawn from the ${CHOKES[k].n}.`); ckPanelLive(1); topbarUpdate(); }); }
+// ── panel ──
+function ckStatus(k){ const S=ckState(k), H=ckHolder(k), p=G.player; if(ckBlocked(S)) return ['Blocked by an accident','var(--gold)','acc']; if(S.mode==='all') return H!==p && !ckBars(k,S,H,p) ? ['Closed, but you may pass','var(--gold)','some'] : ['Closed','var(--red2)','shut']; const b=ckBars(k,S,H,p); if(b) return ['Closed to you','var(--red2)','shut'];
+  if(S.mode==='some') return ['Some ships barred','var(--gold)','some']; if(ckSeverity(k)>.001) return ['Closed to enemies','var(--gold)','some']; if(S.toll) return [`Toll ${S.toll}%`,'var(--gold)','toll']; return ['Open','var(--green)','open']; }
+let _ckOpen=null;
+function openChoke(k){ _ckOpen=k; let m=document.getElementById('choke-modal'); if(!m){ m=document.createElement('div'); m.id='choke-modal'; m.className='hud-modal-wrap'; m.addEventListener('click',e=>{ if(e.target===m) closeChoke(); }); document.body.appendChild(m); } ckRender(); }
+function closeChoke(){ _ckOpen=null; document.getElementById('choke-modal')?.remove(); }
+function ckPanelLive(force){ if(!_ckOpen || !document.getElementById('choke-modal')) return; const a=document.activeElement; if(!force && (a?.type==='range' || a?.classList?.contains('upk-v') || upkVal('ck-submarines')+upkVal('ck-carrier_fleets')>0)) return; ckRender(); }
+function ckRender(){
+  const m=document.getElementById('choke-modal'), k=_ckOpen, p=G.player; if(!m||!k||!p) return; const S=ckState(k), C=CHOKES[k], H=ckHolder(k), own=ckOwner(k), [st,col]=ckStatus(k), mine=H===p, mt=ckMine(k,p), D=G.totalDays, F=(G.chokeFleets||[]).filter(f=>f.k===k), esc=ckAffected(k), top=m.querySelector('.hud-modal')?.scrollTop||0;
+  const row=(a,b)=>`<div class="ck-r"><span>${a}</span><b>${b}</b></div>`; let act='';
+  if(ckBlocked(S)) act+=`<div class="ck-box"><div>Clear in about <b>${S.acc-D} day${S.acc-D===1?'':'s'}</b>.</div>${S.salv?'<div class="ck-n">Your salvage team is on site.</div>':`<button class="hud-btn pri" ${p.treasury<.15?'disabled':''} onclick="ckSalvage('${k}')">Send salvage tugs · $150M</button>`}</div>`;
+  if(mine){
+    act+=`<div class="ck-h">Who may pass</div><div class="ck-seg">${[['open','Everyone'],['some','Bar some'],['all','Close it']].map(([v,t])=>`<button class="${S.mode===v?'on':''}" aria-pressed="${S.mode===v}" onclick="ckSetMode('${k}','${v}')">${t}</button>`).join('')}</div><div class="ck-n">${S.mode==='all'?'Only you and your allies get through.':'Countries at war with you are always turned away.'}</div>`;
+    if(S.mode==='some') act+=`<div class="ck-chips">${Object.entries(C.dep).sort((a,b)=>b[1]-a[1]).map(([a])=>G._byAbbr?.[a]).filter(c=>c&&!c.annexedBy&&c!==p&&ckTop(c)!==p).slice(0,16).map(c=>`<button class="${S.ban.includes(c.id)?'on':''}" aria-pressed="${S.ban.includes(c.id)}" onclick="ckBan('${k}',${c.id})">${c.flag} ${c.name}</button>`).join('')}</div>`;
+    if(S.mode!=='all') act+=`<div class="ck-h">Toll</div><input type="range" min="0" max="${CK_TOLL_MAX}" step="0.5" value="${S.toll||0}" aria-label="Toll" style="width:100%;accent-color:var(--teal)" oninput="ckToll('${k}',this.value)" onchange="this.blur();ckToll('${k}',this.value,1)"><div class="ck-n" id="ck-tv">${ckTollText(k)}</div><div class="ck-n">Above 1% it sours relations with the countries that depend on it.</div>`;
+    if(S.offers.length) act+=`<div class="ck-h">Offers for passage</div>${S.offers.map(o=>{ const c=CTRY[o.id]; return `<div class="ck-r"><span>${c.flag} ${c.name}: <b>${fmtShort(o.amt)}</b> for a year</span><button class="hud-btn pri" onclick="ckAccept('${k}',${o.id})">Accept</button></div>`; }).join('')}`;
+  } else if(ckBars(k,S,H,p) && !H.wars.has(p.id)){ const c=ckPassCost(k), rl=(H.rels[p.id]??50); act+=`<div class="ck-box"><button class="hud-btn pri" ${rl<30||p.treasury<c?'disabled':''} onclick="ckBuyPass('${k}')">Buy a year of passage · ${fmtShort(c)}</button><div class="ck-n">${rl<30?`${H.name} won't deal with you: relations are ${Math.round(rl)}, and need to be 30.`:'Covers every ship trading with you.'}</div></div>`; }
+  if(F.length) act+=F.map(f=>`<div class="ck-box">⚓ Your fleet arrives in <b>${f.arrive-D} day${f.arrive-D===1?'':'s'}</b>.</div>`).join('');
+  const A=ckAvail(p); if(S.by===p.id && S.force) act+=row('Your force on station',`${S.force.carrier_fleets||0} carriers, ${S.force.submarines||0} submarines`)+`<button class="hud-btn" onclick="ckWithdraw('${k}')">Bring the fleet home</button>`;
+  if(!F.length && !p.isLandlocked && !(mine && S.by!==p.id)){ const any=A.submarines+A.carrier_fleets>0;
+    act+=`<details class="ck-d" ${m.querySelector('.ck-d')?.open?'open':''}><summary>${mine?'Send more ships':'Take control with your navy'}</summary>${any?`<div id="ck-units">${unitPickRow({k:'carrier_fleets',ico:'🚢',name:'Carriers',avail:A.carrier_fleets,id:'ck-carrier_fleets',naval:1,onchange:`ckOdds('${k}')`})}${unitPickRow({k:'submarines',ico:'🐋',name:'Submarines',avail:A.submarines,id:'ck-submarines',naval:1,onchange:`ckOdds('${k}')`})}</div>${mine?'':'<div class="ck-n" id="ck-odds">Choose the ships to send.</div>'}<div class="ck-n">Arrives in ${ckTravel(k)} days.${!mine&&!p.wars.has(H.id)?` This means war with ${H.name}.`:''}</div><button class="hud-btn pri" onclick="ckSend('${k}')">Send the fleet</button>`:'<div class="ck-n">You have no carriers or submarines free. Build them in Security › Defense.</div>'}</details>`; }
+  m.innerHTML=`<div class="hud-modal ck"><div class="hud-modal-h"><span>⚓ Straits and Canals</span><button class="hud-x" aria-label="Close" onclick="closeChoke()">✕</button></div>
+    <div class="ck-tabs">${CK_IDS.map(x=>`<button class="${x===k?'on':''}" aria-pressed="${x===k}" onclick="openChoke('${x}')"><i style="background:${ckStatus(x)[1]}"></i>${CHOKES[x].n.replace(/^Strait of /,'')}</button>`).join('')}</div>
+    <div class="ck-top"><b>${C.n}</b><span style="color:${col}">${st}</span></div>
+    ${row('Held by',`${H?.flag||''} ${H?.name||'Nobody'}${S.by!=null&&own!==H?` <small>(seized from ${own?.name})</small>`:''}`)}
+    ${row('Your trade through it',mt.n?`${mt.n} route${mt.n===1?'':'s'}${mt.sh>=.005?` · ${Math.round(mt.sh*100)}% of exports`:''}`:'None')}
+    ${row('If fully closed',`oil price +${Math.round(C.oil*100)}%`)}${G.chokeOil>.004?row('Closures now add to oil price',`<span style="color:var(--red2)">+${Math.round(G.chokeOil*100)}%</span>`):''}
+    <div class="ck-n">${C.alt}</div>${esc.length?`<div class="ck-n" style="color:var(--gold)">Shut out now: ${esc.slice(0,8).map(([c])=>c.name).join(', ')}${esc.length>8?` and ${esc.length-8} more`:''}</div>`:''}
+    ${act}<button class="hud-btn ghost" onclick="ckShow('${k}')">Show on map</button></div>`;
+  const q=m.querySelector('.hud-modal'); if(q) q.scrollTop=top;
+}
+function ckShow(k){ closeChoke(); if(document.body.classList.contains('mob')) mobGo('map'); const q=G.proj(CHOKES[k].ll), z=Math.max(5,Math.min(8,5/Math.max(.3,mapKK(1)))); d3.select('#mapsvg').transition().duration(700).call(G.zoomer.transform,d3.zoomIdentity.translate(G.W/2-q[0]*z,G.H/2-q[1]*z).scale(z)); }
+function ckTradeSection(p){ return `<div class="sec" style="margin-top:8px;">⚓ Straits and Canals</div><div class="ck-list">${CK_IDS.map(k=>{ const [s,c]=ckStatus(k), H=ckHolder(k), m=ckMine(k,p); return `<button onclick="openChoke('${k}')"><i style="background:${c}"></i><span><b>${CHOKES[k].n}</b><small>${H?.flag||''} ${H?.name||''}${m.n?` · ${m.n} of your routes`:''}</small></span><em style="color:${c}">${s}</em></button>`; }).join('')}</div>`; }
+// ── on the map ──
+const CK_COL={ open:'150,215,235', toll:'255,205,95', some:'255,190,90', shut:'255,84,92', acc:'255,170,70' };
+function drawChokes(ctx,toCP,k,W,H,p,ts){
+  const kk=mapKK(k), r=Math.max(5.5,Math.min(9.5,4.6+kk*.8)); G._ckHit=[];
+  CK_IDS.forEach(id=>{ const q=G.proj(CHOKES[id].ll); if(!q) return; const [x,y]=toCP(q[0],q[1]); if(x<-20||y<-20||x>W+20||y>H+20) return; const st=ckStatus(id), rgb=CK_COL[st[2]], mine=ckHolder(id)===p; G._ckHit.push([id,x,y]);
+    if(st[2]==='shut'||st[2]==='acc'){ ctx.beginPath(); ctx.arc(x,y,r*2,0,Math.PI*2); ctx.fillStyle=`rgba(${rgb},.18)`; ctx.fill(); ctx.strokeStyle=`rgba(${rgb},.55)`; ctx.lineWidth=1; ctx.setLineDash([3,3]); ctx.stroke(); ctx.setLineDash([]); }
+    ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle='rgba(8,14,22,.9)'; ctx.fill(); ctx.strokeStyle=mine?'rgb(250,205,95)':`rgb(${rgb})`; ctx.lineWidth=mine?2:1.4; ctx.stroke();
+    ctx.strokeStyle=ctx.fillStyle=`rgb(${rgb})`; ctx.lineWidth=1.7; ctx.lineCap='round'; ctx.beginPath(); const s=r*.5;
+    if(st[2]==='shut'){ ctx.moveTo(x-s,y-s); ctx.lineTo(x+s,y+s); ctx.moveTo(x+s,y-s); ctx.lineTo(x-s,y+s); ctx.stroke(); }
+    else if(st[2]==='acc'){ ctx.moveTo(x,y-s); ctx.lineTo(x,y+s*.15); ctx.moveTo(x,y+s); ctx.lineTo(x,y+s); ctx.stroke(); }
+    else { ctx.moveTo(x-s,y-s); ctx.lineTo(x-s,y+s); ctx.moveTo(x+s,y-s); ctx.lineTo(x+s,y+s); ctx.stroke(); if(st[2]!=='open'){ ctx.beginPath(); ctx.arc(x,y,1.5,0,Math.PI*2); ctx.fill(); } }
+    ctx.lineCap='butt';
+    if(kk>=3 || (kk>=1 && (st[2]==='shut'||st[2]==='acc'))){ const t=CHOKES[id].n; ctx.font="600 11px AtlasIco,'IBM Plex Sans Condensed',sans-serif"; ctx.textAlign='center'; ctx.textBaseline='middle'; const w=ctx.measureText(t).width+12, yy=y+r+11; ctx.beginPath(); ctx.roundRect?.(x-w/2,yy-8,w,16,8); ctx.fillStyle='rgba(8,14,22,.82)'; ctx.fill(); ctx.fillStyle=`rgb(${rgb})`; ctx.fillText(t,x,yy+.5); } });
+}
+function ckMapTaps(){ const el=document.getElementById('mapsvg'); if(!el||el._ck) return; el._ck=1;
+  const hit=e=>{ if(!G._ckHit?.length||!G.player) return null; const b=el.getBoundingClientRect(), x=(e.clientX-b.left)*G.W/b.width, y=(e.clientY-b.top)*G.H/b.height, R=e.pointerType==='touch'||document.body.classList.contains('mob')?19:12; let best=null, bd=R; G._ckHit.forEach(h=>{ const d=Math.hypot(h[1]-x,h[2]-y); if(d<bd){ bd=d; best=h[0]; } }); return best; };
+  el.addEventListener('click',e=>{ const k=hit(e); if(k){ e.stopPropagation(); e.preventDefault(); openChoke(k); } },true);
+  el.addEventListener('mousemove',e=>{ const k=hit(e); el.style.cursor=k?'pointer':''; },{passive:true}); }
 const RT_DAY_KM = { land:250, sea:550 };
 function rtDays(segs){ return segs.reduce((t,sg)=>{ let km=0; for(let i=1;i<sg.pts.length;i++) km+=rtKm(sg.pts[i-1],sg.pts[i]); return t+km/RT_DAY_KM[sg.mode]; },0); }
 // Routes wanted only for drawing: one that isn't worked out yet is queued for a quiet moment (a few at a time)
@@ -8781,18 +9039,28 @@ function rtDays(segs){ return segs.reduce((t,sg)=>{ let km=0; for(let i=1;i<sg.p
 const _rtQ=new Map(); let _rtQT=0, _rtQBump=0;
 function rtPeek(a,b){
   if(!a||!b) return null; const key=a.id<b.id?a.id+'-'+b.id:b.id+'-'+a.id;
-  if(RT.cache[key]) return getTradeRoute(a,b);
+  if(RT.cache[key]) return getTradeRoute(a,b);        // a detour that isn't plotted yet is queued; the old line stays meanwhile
   if(!_rtQ.has(key)) _rtQ.set(key,[a,b]); if(!_rtQT) _rtQT=setTimeout(rtQRun, 40); return null;
 }
 function rtQRun(){
   _rtQT=0; const t0=performance.now();
-  for(const [key,[a,b]] of _rtQ){ _rtQ.delete(key); try{ getTradeRoute(a,b); }catch(e){} if(performance.now()-t0>7) break; }
+  for(const [key,[a,b]] of _rtQ){ _rtQ.delete(key); try{ getTradeRoute(a,b,1); }catch(e){} if(performance.now()-t0>7) break; }
   if(!_rtQ.size || performance.now()-_rtQBump>600){ _rtQBump=performance.now(); G._rtV=(G._rtV||0)+1; }
   if(_rtQ.size) _rtQT=setTimeout(rtQRun, 40);
 }
-function getTradeRoute(a,b){
-  const key=a.id<b.id?a.id+'-'+b.id:b.id+'-'+a.id;
-  if(RT.cache[key]){ const r=RT.cache[key]; return r.a===a.id ? r : (r._rev || (r._rev=rtReverse(r))); }
+function getTradeRoute(a,b,now){
+  const key0=a.id<b.id?a.id+'-'+b.id:b.id+'-'+a.id, face=r=>r.a===a.id ? r : (r._rev || (r._rev=rtReverse(r)));
+  const base=RT.cache[key0], shut=base?ckDetour(a,b,base):null, key=shut?key0+'|'+shut.join('.'):key0;
+  if(RT.cache[key]) return face(RT.cache[key]);
+  if(shut){                                             // a strait on the usual route is shut: plot the way round (a few at a time, never holding up play)
+    if(!now){ if(!_rtQ.has(key)) _rtQ.set(key,[a,b]); if(!_rtQT) _rtQT=setTimeout(rtQRun,40); return face(base); }
+    const r=ckWith(shut,()=>rtBuild(a,b)); if(base.seaKm>0 && !r.seaKm && r._line){ RT.cache[key]=rtMeasure({a:base.a,b:base.b,segs:base.segs.map(s=>({mode:s.mode,pts:s.pts})),via:base.via,blocked:true}); }
+    else RT.cache[key]=r; return face(RT.cache[key]);
+  }
+  rtInit(); if(!RT.water) return null;
+  const route=rtBuild(a,b); RT.cache[key0]=route; if(G._ckLive?.length) return getTradeRoute(a,b,now); return route;
+}
+function rtBuild(a,b){
   rtInit(); if(!RT.water) return null;
   const anyLandlocked = rtPort(a)==null || rtPort(b)==null;
   // 1. Overland (only sensible distances; for coastal pairs a long road loses to the sea)
@@ -8821,9 +9089,8 @@ function getTradeRoute(a,b){
   let segs;
   if(landSegs && seaSegs) segs = (anyLandlocked ? rtDays(landSegs) <= rtDays(seaSegs) : true) ? landSegs : seaSegs;
   else segs = landSegs || seaSegs || [{mode:'land', pts:[[a.lon,a.lat],[b.lon,b.lat]]}];
-  const route=rtMeasure({a:a.id, b:b.id, segs});
-  RT.cache[key]=route;
-  return route;
+  const line=!landSegs && !seaSegs;
+  return rtMeasure({a:a.id, b:b.id, segs, via:segs===seaSegs?(sea.via||[]):[], _line:line});
 }
 function rtMeasure(route){
   let km=0; route.seaKm=0;
@@ -8837,7 +9104,7 @@ function rtMeasure(route){
   return route;
 }
 function rtReverse(r){
-  return rtMeasure({ a:r.b, b:r.a, segs:[...r.segs].reverse().map(s=>({mode:s.mode, pts:[...s.pts].reverse()})) });
+  return rtMeasure({ a:r.b, b:r.a, via:r.via, blocked:r.blocked, segs:[...r.segs].reverse().map(s=>({mode:s.mode, pts:[...s.pts].reverse()})) });
 }
 // Position (lon,lat) at fraction t (0-1) of the route, plus leg mode
 function rtPointAt(route,t){
@@ -9108,7 +9375,7 @@ const LABEL_SHORT = { GBR:'Britain', USA:'USA', ARE:'UAE', CAF:'C.A.R.', COD:'DR
 // redrawn sharp as soon as the view settles.
 const OVL={ war:null, k:1, tx:0, ty:0, sig:'', built:false, pk:0, ptx:0, pty:0, moveT:0 };
 function ovlSig(p){ let h=0; for(const w of G.wars) h=(h*31+w.a*1009+w.b)|0;
-  return `${G._rtV||0}|${G._lblV||0}|${G._frontV||0}|${G.wars.length}|${h}|${p.wars.size}|${p.allies.size}|${G.selectedCid}|${G.mapStyle}|${G.terrain?1:0}|${G._labelOrder?.length||0}|${THEME.acc}|${G._projV||0}`; }
+  return `${G._rtV||0}|${G._lblV||0}|${G._frontV||0}|${G._ckV||0}|${G.wars.length}|${h}|${p.wars.size}|${p.allies.size}|${G.selectedCid}|${G.mapStyle}|${G.terrain?1:0}|${G._labelOrder?.length||0}|${THEME.acc}|${G._projV||0}`; }
 // Phones: the layer is its own canvas under the map animation, moved by the compositor (no copy per frame).
 // Computers: it's copied onto the map each frame, which is cheapest when the browser draws without a GPU.
 function ovlUseDom(){ return !!(_animMob && _animMob.v); }
@@ -9131,7 +9398,7 @@ function ovlBuild(cv, toCP, k, tx, ty, W, H, p, ts){
   const sx=bw/W, sy=bh/H;
   const x=c.getContext('2d'); x.setTransform(1,0,0,1,0,0); x.clearRect(0,0,c.width,c.height);
   G._dsx=sx; G._dsy=sy;
-  try{ [drawSeaLabels, drawRadarGrid, drawFrontLines, drawWarWeb, drawMapLabels, drawWarTags].forEach(fn=>{ x.setTransform(sx,0,0,sy,0,0); x.globalAlpha=1; try{ fn(x, toCP, k, W, H, p, ts); }catch(e){} }); }
+  try{ [drawSeaLabels, drawRadarGrid, drawFrontLines, drawWarWeb, drawMapLabels, drawWarTags, drawChokes].forEach(fn=>{ x.setTransform(sx,0,0,sy,0,0); x.globalAlpha=1; try{ fn(x, toCP, k, W, H, p, ts); }catch(e){} }); }
   finally{ G._dsx=G._dsy=null; }
   OVL.bw=bw; OVL.bh=bh;
   OVL.k=k; OVL.tx=tx; OVL.ty=ty; OVL.sig=ovlSig(p); OVL.built=true; OVL.cw=cv.clientWidth; OVL.ch=cv.clientHeight;
@@ -10197,7 +10464,7 @@ function updateMarketPrices(){
     m.demand = (NR_DAILY[k]||10000) * 50 * warBoost * worldDemandGrowth();
     const ratio = m.supply / Math.max(1, m.demand);
     const t = getMarketTier(ratio);
-    m.price = (NR_BASE_PRICE[k] || COMMODITY_BASE[k] || 1) * t.mult * (k==='crude_oil' ? corpOilMult()*econOilMult() : 1);   // a company you control can move oil
+    m.price = (NR_BASE_PRICE[k] || COMMODITY_BASE[k] || 1) * t.mult * (k==='crude_oil' ? corpOilMult()*econOilMult() : 1) * chokeOilMult(k);   // a company you control can move oil
     m.tier  = t.label;
     m.ratio = Math.round(ratio*100)/100;
   });
@@ -10440,6 +10707,7 @@ function queueShipments(p, partners, revenue, byPartner){
   Object.entries(p.loading).forEach(([id,val])=>{
     const ct=CTRY[+id]; if(!ct){ delete p.loading[id]; return; }
     if(G.totalDays % SHIP_BATCH_DAYS !== tradePhase(p,ct)) return;   // not this partner's sailing day yet
+    if(G._ckLive?.length){ let r=null; try{ r=getTradeRoute(p,ct); }catch(e){} if(r?.blocked) return; }   // no way through: the cargo waits in port
     if(val>0){ const days=tradeTravelDays(p,ct); p.shipments.push({ to:ct.id, value:val, depart:G.totalDays, arrive:G.totalDays+days, days }); }
     delete p.loading[id];
   });
@@ -10505,9 +10773,9 @@ function blocGrowth(c){
 }
 function tradePartnerWeights(p, partners){
   const w = partners.map(ct=>{
-    let km; try{ km = getTradeRoute(p,ct)?.km; }catch(e){}
+    let km, cut=1; try{ const r=getTradeRoute(p,ct); km=r?.km; if(r?.blocked) cut=0.03; }catch(e){}
     if(!km) km = rtKm([p.lon,p.lat],[ct.lon,ct.lat]);
-    return Math.max(0.01, ct.gdp) / Math.max(500, km) * (isTradeAlly(p,ct) ? 1.5 : 1) * (tradeBloc(p,ct) ? 1.3 : 1);
+    return cut*Math.max(0.01, ct.gdp) / Math.max(500, km) * (isTradeAlly(p,ct) ? 1.5 : 1) * (tradeBloc(p,ct) ? 1.3 : 1);
   });
   const sum = w.reduce((a,b)=>a+b,0) || 1;
   return w.map(x=>x/sum);
@@ -10809,6 +11077,7 @@ function* processDayTickGen(){
   aiDiplomaticRequests(p);
   leaderPeaceTick(p);
   aiCovertOps(p); yield;
+  try{ tickChokes(p); }catch(e){ console.warn('straits',e); }
   tickShipments(p);
   processDailyExports(p); yield;
   (p.goodsValueHist = p.goodsValueHist || []).push(goodsStockValue(p));
@@ -12552,7 +12821,7 @@ function renderTrade(){
   // Trading partners list
   const pl = v => `<b style="color:${v>=0?'var(--green)':'var(--red2)'}">${v>=0?'+':'-'}${fmtBil(Math.abs(v))}</b>`;
   const transitOf = ct => { const l=shipmentsTo(p,ct.id); if(!l.length) return ''; const v=l.reduce((s,x)=>s+x.value,0), nx=Math.min(...l.map(x=>x.arrive))-G.totalDays;
-    return `<div style="font-size:var(--fs-xs);color:var(--teal)">🚢 ${l.length} in transit · ${fmtShort(v)} · next in ${Math.max(0,nx)}d · ${tradeTravelDays(p,ct)}-day voyage</div>`; };
+    return `<div style="font-size:var(--fs-xs);color:var(--teal)">🚢 ${l.length} in transit · ${fmtShort(v)} · next in ${Math.max(0,nx)}d · ${l.some(x=>x.held)?'<b style="color:var(--red2)">held at a closed strait</b>':tradeTravelDays(p,ct)+'-day voyage'}</div>`; };
   const partnerHtml = partners.length ? partners.map(ct=>{
     const L = p.tradeLedger?.[ct.abbr];
     const dayNet = L ? (L.avg ?? 0) : -BUDGET_RATES.embassyDaily/1e9;   // 30-day average (cargo is paid on delivery)
@@ -12627,6 +12896,8 @@ function renderTrade(){
       Factories export automatically each day to countries where you have an embassy <b>and</b> an open trade route.<br>
       Set allocation % per good below — 0% = keep all in reserve.
     </div>
+
+    ${ckTradeSection(p)}
 
     ${renderImportSection(p)}
 
@@ -15933,6 +16204,7 @@ function renderBudgetSection(p){
     ['🛢️ State Resource Revenue',     I.resources,    'var(--green)'],
     ['📦 Export Revenue (on delivery, 30-day avg)', I.exports, 'var(--green)'],
     ['🏪 Domestic Sales (state goods)', I.domesticSales, 'var(--green)'],
+    ['⚓ Strait & Canal Tolls',        I.straits,      'var(--green)'],
     ['📈 Foreign Bond Coupons',        I.bondCoupons,   'var(--green)'],
     ['🏝️ Tourism Levy (growth since 2010)', I.tourism,  'var(--green)'],
     [`🏴 Annexed Lands — Taxes (${b.annexed.n} · ${fmtPeopleM(b.annexed.pop)} people${b.annexed.revolts?` · ${b.annexed.revolts} in revolt`:''})`, I.annexedTaxes, 'var(--green)'],
@@ -22029,7 +22301,7 @@ const SAVE_SLOTS = ['auto','slot1','slot2','slot3'];
 const SAVE_SLOT_NAME = { auto:'Autosave', slot1:'Slot 1', slot2:'Slot 2', slot3:'Slot 3' };
 const LS_PREFIX = 'dominion_save_';
 const CLOUD_CHUNK = 180000;                         // chars per cloud document (cap is 256 KiB)
-const G_SAVE_KEYS = ['econ','space','ctryNews','unBlocks','sport','unActive','climateAccord','year','month','day','totalDays','wars','trades','market','foodPriceMultiplier','unResolutions','unHistory','unLastProposal','worldGdp0',
+const G_SAVE_KEYS = ['choke','chokeFleets','chokeOil','chokeGas','econ','space','ctryNews','unBlocks','sport','unActive','climateAccord','year','month','day','totalDays','wars','trades','market','foodPriceMultiplier','unResolutions','unHistory','unLastProposal','worldGdp0',
   'imfLoans','playerLoans','aiLoanRequests','un','customDissolved','customInvites','coalitions','coalitionApps','markets',
   'goodsMarket','monthStart','autoPauseMonthly','_budgetPeriod','intelTargetId','playerTitle','ceasefires','_rivalsV186'];
 const COUNTRY_SKIP = new Set(['_ports','_bud','_budDay','_budget','_pv','_pvV','_infraFx','_infraFxDay','_iv','_ivDay']);           // rebuilt on demand
@@ -22236,7 +22508,7 @@ async function loadGame(slot, fromObj){
       const sane=base[c.id]*Math.pow(1.12,yrs);                        // even a boom economy grows ~12% a year at most
       if(c.gdp > sane*3){ fixed.push(`${c.name} ${fmtShort(c.gdp)} → ${fmtShort(sane)}`); c.gdp=sane; } });
     if(fixed.length) setTimeout(()=>addEv('i','📊 Economies Corrected',`Aid had inflated some economies far beyond what they could absorb: ${fixed.slice(0,6).join(', ')}${fixed.length>6?` and ${fixed.length-6} more`:''}.`),1200); }   // capitals from the current data (older saves had a few map centres)
-  Object.assign(G, st.g);
+  G.choke={}; G.chokeFleets=[]; G.chokeOil=0; G.chokeGas=0; Object.assign(G, st.g); G._ckSig=null; G._ckLive=[]; closeChoke();
   ['CSTO'].forEach(k=>{ if(G.coalitions) delete G.coalitions[k]; if(G.coalitionApps) delete G.coalitionApps[k]; });   // retired organisations
   // Older saves: states freed before the fresh-start rule lose their old army, nukes and P5 seat once
   CLIST.forEach(t=>{ if(t.annexedOn && !t.annexedBy && t.freedOn==null){ freshStartState(t, null); } });
@@ -22628,7 +22900,7 @@ document.addEventListener('DOMContentLoaded', mobileSetup);
 // ═══ ANDROID APP: version stamp and self-update ═══
 // The same page runs on claude.ai and inside the Android app (window.AtlasApp). In the app it checks the
 // update server on start (and from the menu), downloads a newer game file and offers to restart into it.
-const ATLAS_BUILD = 238;
+const ATLAS_BUILD = 239;
 // ── PC / Mac app: the game's own website (GitHub Pages) installs as a desktop app from Chrome or Edge ──
 const IS_WEBAPP = /\.github\.io$/i.test(location.hostname);
 const IS_INSTALLED = (()=>{ try{ return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches; }catch(e){ return false; } })();

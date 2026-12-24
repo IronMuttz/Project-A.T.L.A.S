@@ -1,7 +1,7 @@
 {
-  "version": 238,
+  "version": 239,
   "file": "index.html",
   "minApp": 1,
   "apk": "https://github.com/IronMuttz/Project-A.T.L.A.S/raw/main/ATLAS.apk",
-  "notes": "Ordinary explosions now look like radar contacts: a bright return with a lock-on bracket, pulse rings and debris echoes that fade away. Only nuclear strikes use the full fireball and mushroom cloud."
+  "notes": "New: straits and canals. Hormuz, Malacca, Suez, Bab el-Mandeb, Panama, Gibraltar, the Turkish Straits and the Danish Straits are on the map; tap one, or open Trade. Whoever holds a strait can charge tolls, bar countries or close it. Shut ones raise fuel prices, and convoys really sail the long way round or wait in port. Send your navy to seize one, sell or buy passage, and expect ultimatums and warships if you squeeze too hard. Rivals close them too, and ships sometimes run aground."
 }
